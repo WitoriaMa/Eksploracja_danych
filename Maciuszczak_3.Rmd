@@ -1,0 +1,1239 @@
+---
+title: "Sprawozdanie z listy 3"
+author: "Wiktoria Maciuszczak,   album 287348"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    fig_caption: true
+    fig_width: 6.5
+    fig_height: 5
+    number_sections: true
+  html_document:
+    toc: true
+    df_print: paged
+subtitle: Eksploracja danych
+header-includes:
+- \usepackage[OT4]{polski}
+- \usepackage[utf8]{inputenc}
+- \usepackage{graphicx}
+- \usepackage{float}
+fontsize: 12pt
+---
+
+    
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+    
+library(xtable) # do tworzenia tabel texowych w pdf
+library(arules) # zawiera funkcję discretize() do zadania 1
+library(e1071)
+library(ipred)
+library(rpart)
+library(rpart.plot)
+library(mlbench)
+library(randomForest)# zawiera funkcję compareMatchedClasses() do zadania 1
+```
+    
+    
+# Zadanie 1: Klasyfikacja na bazie modelu regresji liniowej.
+    
+## Podpunkt (a): Analizowane dane.
+<!--
+Ramka danych iris{pakiet datasets}. 
+Mamy K = 3 klasy oraz p = 4 zmienne objaśniające X = (PL, PW, SL, SW).
+-->
+```{r wczytanie danych}
+dane<-iris
+```
+
+
+
+## Podpunkt (b): Podział danych na zbiór uczący i testowy
+<!-- 
+Podziel losowo dane na część uczącą (ang. learning set) 
+i testową (ang. test set), np. w proporcji:
+2/3 - zbiór ucz¡cy, 1/3 - zbiór testowy.
+-->
+
+```{r podzial_na_zbiory}
+library(class)
+#ziarno
+set.seed(123) 
+# losowanie podzbiorów
+n <- dim(iris)[1]
+
+# losujemy obiekty do zbioru uczącego i testowego
+learning.set.index <- sample(1:n,2/3*n)
+
+# tworzymy zbiór uczący i testowy
+learning.set <- iris[learning.set.index,]
+test.set     <- iris[-learning.set.index,]
+# rzeczywiste gatunki irysów
+etykietki.rzecz <- test.set$Species
+```
+
+
+
+
+
+## Podpunkt (c): Konstrukcja klasyfikatora i wyznaczenie prognoz
+<!--
+Zastosuj model regresji liniowej do konstrukcji klasyfikatora na podstawie 
+danych uczących i wyznacz prognozowane etykietki klas dla przypadków 
+ze zbioru uczącego oraz przypadków ze zbioru testowego.
+
+Uwaga: Proszę pamiętać o poprawnym kodowaniu klas przy użyciu
+       zmiennych binarnych (ang. class indicators)!
+
+-->
+```{r lm_uczacy}
+#zmienne wskaźnikowe
+Y1_learning<-ifelse(learning.set$Species == "setosa", 1, 0)
+Y2_learning<-ifelse(learning.set$Species == "versicolor", 1, 0)
+Y3_learning<-ifelse(learning.set$Species == "virginica", 1, 0)
+
+irysy_learning1<-cbind(learning.set[,1:4], Y1_learning)
+irysy_learning2<-cbind(learning.set[,1:4], Y2_learning)
+irysy_learning3<-cbind(learning.set[,1:4], Y3_learning)
+
+
+#dopasowanie K=3 niezależnych modeli regresji liniowej
+irysy_learning1.lm<-lm(Y1_learning~., data=irysy_learning1)
+irysy_learning2.lm<-lm(Y2_learning~., data=irysy_learning2)
+irysy_learning3.lm<-lm(Y3_learning~., data=irysy_learning3)
+
+#prognozowanie
+pred_learning1.lm<-predict(irysy_learning1.lm, irysy_learning1)
+pred_learning2.lm<-predict(irysy_learning2.lm, irysy_learning2)
+pred_learning3.lm<-predict(irysy_learning3.lm, irysy_learning3)
+
+#zamiana prawdopodobieństwa a posteriori na etykietki klas
+pred_learning<-rep(1, length(pred_learning1.lm))
+pred_learning[pred_learning2.lm>pmax(pred_learning1.lm, pred_learning3.lm)]=2
+pred_learning[pred_learning3.lm>pmax(pred_learning1.lm, pred_learning2.lm)]=3
+```
+```{r lm_test}
+
+# prognozowanie dla test.set
+pred_test1.lm <- predict(irysy_learning1.lm, test.set)
+
+pred_test2.lm <- predict(irysy_learning2.lm, test.set)
+
+pred_test3.lm <- predict(irysy_learning3.lm, test.set)
+
+# etykiety klas
+
+pred_test <- rep(1, length(pred_test1.lm))
+
+pred_test[pred_test2.lm > pmax(pred_test1.lm, pred_test3.lm)] <- 2
+
+pred_test[pred_test3.lm > pmax(pred_test1.lm, pred_test2.lm)] <- 3
+```
+
+
+
+
+
+
+
+## Podpunkt (d): Ocena jakości modelu
+<!--
+Wyznacz macierz pomyek (ang. confusion matrix) oraz błąd klasyfikacji 
+na zbiorze uczącym oraz zbiorze testowym. Spróbuj zilustrować/zbadać 
+czy w tym przypadku obserwujemy zjawisko maskowania klas, o którym była 
+mowa na wykładzie.
+-->
+Macierz pomyłek dla zbioru uczącego znajduje się w tabeli \ref{tab:tab1}
+```{r confusion_matrix_learning, results='asis', echo=FALSE}
+conf.matrix_learning <- table(pred_learning, learning.set$Species)
+accuracy_learning <- sum(diag(conf.matrix_learning))/sum(conf.matrix_learning)
+
+xconf.matrix_learning<-xtable(conf.matrix_learning, caption="Macierz pomyłek dla zbioru uczącego", label="tab:tab1")
+print(xconf.matrix_learning, table.placement="H", comment=FALSE)
+```
+
+Macierz pomyłek dla zbioru testowego znajduje się w tabeli \ref{tab:tab2}
+```{r confusion_matrix_test, echo=FALSE, results='asis'}
+conf.matrix_test <- table(pred_test, test.set$Species)
+accuracy_test <- sum(diag(conf.matrix_test))/sum(conf.matrix_test)
+xconf.matrix_test<-xtable(conf.matrix_test, caption="Macierz pomyłek dla zbioru testowego", label="tab:tab2")
+print(xconf.matrix_test, table.placement="H", comment=FALSE)
+```
+
+Heatmapa macierzy pomyłek dla kolejno zbioru testowego i uczącego znajduje się kolejno na rysunku \ref{fig:heatmapa-test} i \ref{fig:heatmapa-learning}.
+```{r heatmapa-test, echo=FALSE, fig.height=3, fig.width=7}
+library(reshape2)
+library(ggplot2)
+cm_test_norm <- prop.table(conf.matrix_test, margin = 1)
+cm_test_df <- melt(cm_test_norm)
+colnames(cm_test_df) <- c("Predicted", "Actual", "Value")
+
+p1 <- ggplot(cm_test_df,
+             aes(x = Actual,
+                 y = Predicted,
+                 fill = Value)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(Value, 2)), size = 4) +
+  scale_fill_gradient(low = "white", high = "steelblue") +
+  labs(title = "Macierz pomyłek – zbiór testowy",
+       x = "Klasa rzeczywista",
+       y = "Klasa przewidziana",
+       fill = "Udział") +
+  theme_minimal()
+
+p1
+```
+
+``` {r heatmapa-learning, echo=FALSE, fig.height=3, fig.width=7}
+cm_learning_norm <- prop.table(conf.matrix_learning, margin = 1)
+cm_learning_df <- melt(cm_learning_norm)
+colnames(cm_learning_df) <- c("Predicted", "Actual", "Value")
+
+p2 <- ggplot(cm_learning_df,
+             aes(x = Actual,
+                 y = Predicted,
+                 fill = Value)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(Value, 2)), size = 4) +
+  scale_fill_gradient(low = "white", high = "magenta") +
+  labs(title = "Macierz pomyłek – zbiór uczący",
+       x = "Klasa rzeczywista",
+       y = "Klasa przewidziana",
+       fill = "Udział") +
+  theme_minimal()
+p2
+```
+
+Dokładność klasyfikacji dla zbioru uczącego wynosi `r accuracy_learning`, a dla zbioru testowego `r accuracy_test`. \newline
+
+Wniosek: Na podstawie analizy macierzy pomyłek dla bazowego modelu regresji liniowej można stwierdzić występowanie zjawiska maskowania. W zbiorze uczącym model poprawnie zidentyfikował jedynie 14 obiektów klasy versicolor, podczas gdy ponad połowa z nich – aż 15 sztuk – została błędnie zaklasyfikowana jako klasa virginica. Analogiczna sytuacja miała miejsce na nowych danych, gdzie na 21 rzeczywistych obiektów versicolor, aż 7 sztuk model błędnie przypisał do klasy virginica. Wizualizacja procentowa dodatkowo uwypukla skalę problemu. W sytuacji, gdy model bazowy przewidywał klasę 3 (virginica), w rzeczywistości aż 31% (wartość 0.31) tych obserwacji w zbiorze uczącym stanowiły zamaskowane obiekty versicolor. Dla zbioru testowego odsetek ten był jeszcze wyższy i wyniósł aż 37% (wartość 0.37). 
+
+## Podpunkt (e) Budowa modelu liniowego dla rozszerzonej przestrzeni cech
+
+<!--
+Powtórz konstrukcję modelu i ocenę jego dokładności (kroki c)-d)), tym razem
+budując model regresji po uzupełnieniu wyjściowych cech o składniki 
+wielomianowe stopnia 2 (tzn.: PL^2, PW^2, SL^2, SW^2, PLPW, PLSW, PLSL, PWSL,
+PWSW, SLSW). Porównaj dokładność klasyfikacji dla obu przypadków i zinterpretuj
+otrzymane wyniki.
+-->
+```{r learning_wielomiany}
+#zmiana nazw zmiennych
+iris.new<-learning.set
+names(iris.new)<-c("SL", "SW", "PL", "PW", "Spec")
+iris.new <- transform(iris.new,
+                      SL.SW=SL*SW,
+                      PL.PW=PL*PW,
+                      PL.SL=PL*SL,
+                      PL.SW=PL*SW,
+                      PW.SW=PW*SW,
+                      PW.SL=PW*SL,
+                      PL2=PL*PL,
+                      PW2=PW*PW,
+                      SL2=SL*SL,
+                      SW2=SW*SW)
+
+irysy1kw <- cbind(iris.new[,-5],Y1_learning)
+irysy2kw <- cbind(iris.new[,-5],Y2_learning)
+irysy3kw <- cbind(iris.new[,-5],Y3_learning)
+
+irysy1kw.lm <- lm(Y1_learning~., data=irysy1kw)
+irysy2kw.lm <- lm(Y2_learning~., data=irysy2kw)
+irysy3kw.lm <- lm(Y3_learning~., data=irysy3kw)
+
+pred1kw.lm  <- predict(irysy1kw.lm, irysy1kw)
+pred2kw.lm  <- predict(irysy2kw.lm, irysy2kw)
+pred3kw.lm  <- predict(irysy3kw.lm, irysy3kw)
+
+# etykietki klas
+predkw <- rep(1, length(pred1kw.lm))
+predkw[pred2kw.lm > pmax(pred1kw.lm,pred3kw.lm)] = 2
+predkw[pred3kw.lm > pmax(pred1kw.lm,pred2kw.lm)] = 3
+
+# tabela pomyłek (ang. confusion matrix)
+predkw <- factor(
+  predkw,
+  levels = c(1,2,3),
+  labels = c("setosa","versicolor","virginica")
+)
+```
+
+```{r test_wielomiany}
+test.new <- test.set
+names(test.new) <- c("SL","SW","PL","PW","Spec")
+
+test.new <- transform(test.new,
+  SL.SW = SL*SW,
+  PL.PW = PL*PW,
+  PL.SL = PL*SL,
+  PL.SW = PL*SW,
+  PW.SW = PW*SW,
+  PW.SL = PW*SL,
+  PL2 = PL*PL,
+  PW2 = PW*PW,
+  SL2 = SL*SL,
+  SW2 = SW*SW
+)
+pred1kw.lm <- predict(irysy1kw.lm, test.new)
+pred2kw.lm <- predict(irysy2kw.lm, test.new)
+pred3kw.lm <- predict(irysy3kw.lm, test.new)
+
+pred_test <- rep(1, length(pred1kw.lm))
+
+pred_test[pred2kw.lm > pmax(pred1kw.lm, pred3kw.lm)] <- 2
+pred_test[pred3kw.lm > pmax(pred1kw.lm, pred2kw.lm)] <- 3
+
+pred_test <- factor(
+  pred_test,
+  levels = c(1,2,3),
+  labels = c("setosa","versicolor","virginica")
+)
+```
+
+```{r macierz_learning_wielomiany, echo=FALSE, results='asis'}
+conf.matrix2_learning2 <- table(predkw, iris.new$Spec)
+xconf.matrix2_learning2<-xtable(conf.matrix2_learning2, label="tab:tab3", caption=" Macierz pomyłek dla zbioru uczącego po uzupełnieniu wyjściowych cech o składniki wielomianowe")
+print(xconf.matrix2_learning2, table.placement="H", comment=FALSE)
+accuracy_learning2 <- sum(diag(conf.matrix2_learning2))/sum(conf.matrix2_learning2)
+```
+```{r macierz_wielomiany_test, echo=FALSE, results='asis'}
+conf.matrix_test2 <- table(pred_test, test.set$Species)
+xconf.matrix_test2<-xtable(conf.matrix_test2, caption="Macierz pomyłek dla zbioru testowego po uzupełnieniu wyjściowych cech o składniki wielomianowe", label="tab:tab4")
+print(xconf.matrix_test2, table.placement="H", comment=FALSE)
+
+accuracy_test2 <- sum(diag(conf.matrix_test2)) / sum(conf.matrix_test2)
+```
+
+
+Dokładność modelu dla bazowych cech wynosiła `r accuracy_learning  * 100`% na zbiorze uczącym i `r accuracy_test * 100`% na zbiorze testowym. Po rozszerzeniu przestrzeni cech o wielomiany 2. stopnia, dokładność na zbiorze uczącym zmieniła się na  `r accuracy_learning2 * 100`%, a na testowym na `r accuracy_test2 * 100`%. \newline
+Wniosek: Rozszerzenie przestrzeni cech o składniki wielomianowe znacząco poprawiło skuteczność klasyfikacji, pozwalając modelowi na wyznaczenie nieliniowych granic decyzyjnych. Model bazowy był zbyt prosty, by poprawnie rozdzielić nieliniowo separowalne klasy, o czym świadczył słabszy wynik na zbiorze testowym. Zastosowanie transformacji wielomianowej zniwelowało ten problem, drastycznie podnosząc dokładność. Ponadto, pomimo znacznego zwiększenia liczby zmiennych (z 4 do 14), niewielka różnica między dokładnością na zbiorze uczącym i testowym dowodzi, że w zaktualizowanym modelu nie wystąpiło zjawisko przeuczenia, a klasyfikator doskonale generalizuje wiedzę na nowych danych. \newline
+Problem maskowania został wyeliminowany. 
+
+
+
+
+# Zadanie 2: Porównanie metod klasyfikacji.
+    
+## Podpunkt (a): Wybór i zapoznanie się z danymi.
+<!--
+Zadanie wykonujemy dla jednego (wybranego) zbioru danych. 
+
+Do wyboru są następujące dane:
+
+- Glass {biblioteka mlbench}
+- Wine {biblioteka HDclassif}
+- PimaIndiansDiabetes2 {biblioteka mlbench}
+- Vehicle {biblioteka mlbench}
+- Sonar {biblioteka mlbench}
+
+Na wstępie proszę uważnie zapoznać się z opisem wybranego zbioru danych.
+
+Należy m.in. ustalić:
+
+- Ile mamy zmiennych (cech) i przypadków?
+
+- Ile mamy klas (grup) i która zmienna zawiera informacje o przynależności 
+  obiektu do konkretnej klasy (tzw. etykietki klas)?
+  
+- Czy występują jakieś specyficzne/nietypowe własności danych 
+  (np. brakujące lub nietypowe wartości, niestandardowe kodowanie 
+  niektórych wartości, itp.)?
+  
+- Czy wszystkie zmienne mają prawidłowo przypisane typy (w szczególności,
+  czy zmienna zawierająca etykietki klas jest zmienną typu factor)?
+
+-->
+```{r dane}
+#wczytanie danych
+library(HDclassif)
+data(wine)
+dane<-wine
+```
+Mamy `r ncol(dane)` zmiennych i `r nrow(dane)` przypadków. \newline
+Brakujących wartości jest `r sum(is.na(dane))`. \newline
+Nie stwierdzono również niestandardowego kodowania danych ani innych nietypowych właściwości wymagających dodatkowego przygotowania danych. \newline
+Zbiór Wine zawiera 3 klasy obiektów reprezentowane przez zmienną class. Zmienna class, zawierająca etykiety klas, zostanie przekształcona do typu factor, ponieważ reprezentuje kategorie obiektów, a nie wartości liczbowe. 
+```{r typy_wine, echo=FALSE, results='hide'}
+str(dane)
+```
+
+```{r class_na_factor}
+#zmieniam typ class zmiennej class na factor
+dane$class<-as.factor(dane$class)
+```
+Poszczególne cechy to :
+
+\begin{itemize}
+\item \textbf{V1} (`r class(wine$V1)`) – zawartość alkoholu
+\item \textbf{V2} (`r class(wine$V2)`) – zawartość kwasu jabłkowego
+\item \textbf{V3} (`r class(wine$V3)`) – zawartość popiołu
+\item \textbf{V4} (`r class(wine$V4)`) – alkaliczność popiołu
+\item \textbf{V5} (`r class(wine$V5)`) – zawartość magnezu
+\item \textbf{V6} (`r class(wine$V6)`) – całkowita zawartość fenoli
+\item \textbf{V7} (`r class(wine$V7)`) – zawartość flawonoidów
+\item \textbf{V8} (`r class(wine$V8)`) – zawartość fenoli niefławonoidowych
+\item \textbf{V9} (`r class(wine$V9)`) – zawartość proantocyjanów
+\item \textbf{V10} (`r class(wine$V10)`) – intensywność koloru
+\item \textbf{V11} (`r class(wine$V11)`) – odcień barwy
+\item \textbf{V12} (`r class(wine$V12)`) – współczynnik absorbancji światła przy 280/315 nm
+\item \textbf{V13} (`r class(wine$V13)`) – zawartość proliny
+\item \textbf{Class} (`r nlevels(dane$class)` poziomy: `r paste(levels(dane$class), collapse=", ")`) – klasa wina określająca jego pochodzenie
+\end{itemize}
+
+
+
+
+Liczności obiektów w poszczególnych klasach znajdują się w tabeli \ref{tab:tab5}
+```{r tabela_klasy, echo=FALSE, results='asis'}
+class_table<-table(dane$class)
+xclass<-xtable(class_table, label="tab:tab5", caption="Tabela liczności obiektów w poszczególnych klasach")
+print(xclass, comment=FALSE, table.placement="H")
+```
+
+
+
+## Podpunkt (b): Cel analizy.
+<!--
+Celem analizy jest zastosowanie poznanych algorytmów klasyfikacji 
+i szczegółowe porównanie ich dokładności. 
+
+Porównanie to powinno uwzględniać przynajmniej następujące algorytmy:
+
+- metoda k-najbliższych sąsiadów (k-Nearest Neighbors),
+- drzewa klasyfikacyjne (classification trees),
+- naiwny klasyfikator bayesowski (naïve Bayes classifier).
+
+Poniżej umieszczone są informacje nt. zagadnień, które powinny zostać
+uwzględnione w analizie.
+
+-->
+
+
+## Podpunkt (c): Wstępna analiza danych.
+<!--
+Wstępna analiza danych
+
+Wykorzystując poznane metody analizy opisowej, zbadaj najważniejsze własności 
+danych, w tym:
+
+- Jak wygląda rozkład klas w analizowanym zbiorze i czy obserwujemy istotne 
+  dysproporcje w liczebności poszczególnych grup? 
+  
+- Jaki błąd klasyfikacji otrzymalibyśmy przypisując wszystkie obiekty 
+  do (jednej) najczęściej występującej klasy?
+  
+- Czy obserwujemy istotne różnice w zmienności (wariancji) poszczególnych cech,
+  co może oznaczać konieczność zastosowania standaryzacji w przypadku 
+  niektórych algorytmów klasyfikacyjnych?
+  
+- Które zmienne charakteryzują się najlepszymi zdolnościami 
+  dyskryminacyjnymi/predykcyjnymi (tzn. najlepiej separują obiekty należące
+  do różnych klas)?
+-->
+Procentowy rozkład klas znajduje się w tabeli \ref{tab:tab6}
+
+```{r rozkład klas, echo=FALSE, results='asis'}
+tab<-table(dane$class)
+tab_rozkladu_klas_procent <- data.frame(
+  #Klasa = names(table(dane$class)),
+  Procent = round(as.vector(prop.table(table(dane$class))*100), 2)
+)
+
+xtab_rozkladu_klas_procent <- xtable(
+  tab_rozkladu_klas_procent,
+  caption = "Rozkład procentowy klas w zbiorze Wine",
+  label = "tab:tab6"
+)
+
+print(
+  xtab_rozkladu_klas_procent,
+  comment = FALSE,
+  table.placement = "H"
+)
+```
+
+Zbiór Wine charakteryzuje się dość proporcjonalnym podziałem na klasy, co sprawia, że ewentualny brak zbalansowania danych nie będzie przeszkodą dla modeli takich jak k-NN, drzewa klasyfikacyjne i naiwny klasyfikator bayesowski. \newline
+Gdybyśmy użyli najprostszego modelu, który przypisuje każdą próbkę do najliczniejszej grupy, jego dokładność wyniosłaby jedynie 39,89% (co daje aż 60,11% błędnych wskazań).
+
+Tabela wariancji dla wszystkich cech znajduje się w tabeli \ref{tab:tab7}.
+```{r wariancje, echo=FALSE, results='asis'}
+wariancje<-apply(dane[,-1], 2, var)
+wariancjedf<-data.frame( Wariancja=wariancje)
+xtab_wariancje<-xtable(wariancjedf, caption="Wariancje zmiennych dla zbioru wine", label="tab:tab7")
+print(xtab_wariancje, table.placement = "H", comment = FALSE)
+```
+Na podstawie uzyskanych wyników można jednoznacznie stwierdzić, że występują istotne różnice w zmienności (wariancji) poszczególnych cech. Część zmiennych charakteryzuje się wariancją bliską zeru (np. V8, V11), podczas gdy inne przyjmują drastycznie większe wartości (jak V13) – różnice te sięgają kilku rzędów wielkości. Tak duże zróżnicowanie oznacza, że atrybuty nie są jednorodne pod względem rozrzutu wartości. W konsekwencji może to prowadzić do całkowitej dominacji cech o wielkiej wariancji w algorytmach opartych na odległościach. Standaryzacja danych jest wskazana, w szczególności dla metod opartych na odległościach, takich jak k-najbliższych sąsiadów (k-NN). W przypadku drzew decyzyjnych oraz dla naiwnego klasyfikatora Bayesa efekt ten jest mniej istotny.
+
+
+Wykresy pudełkowe znajdują się na rysunku \ref{fig:boxploty}.
+```{r boxploty, echo=FALSE}
+library(ggplot2)
+library(tidyr)
+
+wine_long <- pivot_longer(
+  dane, 
+  cols = starts_with("V"), 
+  names_to = "Zmienna", 
+  values_to = "Wartosc"
+)
+
+wine_long$Zmienna <- factor(wine_long$Zmienna, levels = paste0("V", 1:13))
+kolory=c("blue", "yellow", "purple")
+ggplot(wine_long, aes(x = class, y = Wartosc, fill =class))+
+  geom_boxplot() + scale_fill_manual(values=kolory) +
+  facet_wrap(~ Zmienna, scales = "free_y", ncol = 4) + 
+  theme_bw() +
+  labs(
+    title = "Wykresy pudełkowe zmiennych w zbiorze Wine z podziałem na klasy",
+    x = "Klasa",
+    y = "Wartość zmiennej",
+  ) +
+  theme(legend.position = "bottom")
+```
+Wizualna analiza wykresów pudełkowych pozwala stwierdzić, że cechy V6, V7, V10 i V13 charakteryzują się najwyższą zdolnością dyskryminacyjną spośród wszystkich analizowanych zmiennych. W ich przypadku obserwuje się wyraźne, schodkowe przesunięcie median oraz minimalne wzajemne nakładanie się rozstępów międzykwartylowych dla poszczególnych klas. Tak silna separacja danych sugeruje, że atrybuty te będą kluczowymi predyktorami, determinującymi wysoką skuteczność działających na nich modeli klasyfikacyjnych.
+
+
+## Podpunkt (d): Ocena dokładności klasyfikacji i porównanie metod. Podpunkt (e)Różne parametry i różne podzbiory cech
+<!--
+
+- Porównaj dokładność klasyfikacji rozważanych algorytmów, dzieląc oryginalny
+  zbiór danych (w odpowiedniej proporcji) na zbiór uczący (learning set) 
+  i zbiór testowy (test set). Do oceny dokładności wykorzystaj macierz pomyłek
+  (confusion matrix) oraz błąd klasyfikacji. Szczegółowo zinterpretuj 
+  otrzymane wyniki. W szczególności porównaj błędy klasyfikacji 
+  na zbiorze uczącym i testowym.
+  
+- Do porównania metod wykorzystaj następnie wybrany, bardziej zaawansowany 
+  schemat oceny dokładności, np. wielokrotny podział na zbiór uczący i testowy,
+  metodę cross-validation lub schemat typu bootstrap. Porównaj wnioski dotyczące
+  skuteczności metod z tymi otrzymanymi na podstawie pojedynczego podziału 
+  na zbiór uczący i testowy.
+  
+  Zachęcam do porównania wyników dla różnych schematów.
+
+-->
+<!--
+
+Przeprowadzając porównanie dokładności klasyfikacji (patrz podpunkt d), 
+uwzględnij:
+
+- różne kombinacje (podzbiory) zmiennych wykorzystanych do konstrukcji 
+  klasyfikatorów, w szczególno±ci wszystkie zmienne oraz wybrany podzbiór 
+  zmiennych o najlepszej zdolności dyskryminacyjnej. 
+  
+  Wskazówka: do wyboru "najbardziej obiecujących" kombinacji zmiennych
+             można wykorzystać wnioski otrzymane w podpunkcie c).
+             
+- różny dobór parametrów dla poszczególnych metod (np. różną liczbę sąsiadów 
+  w metodzie k-NN, różne parametry dla algorytmu konstrukcji 
+  drzew klasyfikacyjnych itp.)
+
+-->
+```{r standaryzacja}
+#standaryzacja danych
+dane_std<-scale(dane[,-1])
+```
+
+Podział zbiór danych na uczący i testowy.
+
+```{r podzial_na_zbiory_wine}
+library(class)
+set.seed(123)
+# losowanie podzbiorów
+n <- dim(dane)[1]
+
+# losujemy obiekty do zbioru uczącego i testowego
+learning.set.index <- sample(1:n,2/3*n)
+
+# tworzymy zbiór uczący i testowy
+learning.set <- dane[learning.set.index,]
+test.set     <- dane[-learning.set.index,]
+n.test <- nrow(test.set)
+n.learning<-nrow(learning.set)
+# rzeczywiste klasy win
+etykietki.rzecz <- test.set$class
+```
+
+### Klasyfikacja z wykorzystaniem naiwnej metody Bayesa
+
+#### Wykorzystanie biblioteki e1071.
+
+```{r Bayes_e1071, echo=FALSE}
+library(e1071)
+model.nb <- naiveBayes(class~ ., data = learning.set)
+```
+
+
+Macierz pomyłek dla zbioru testowego po klasyfikacji  wykrozystaniem naiwnego klasyfikatora Bayesa korzystając z bibliotek e1071 znajduje się w tabeli \ref{tab:tab8}.
+
+```{r Bayes_e1071_macierz, echo=FALSE, results='asis'}
+pred.labels.nb.train <- predict(model.nb, newdata = learning.set)
+conf.mat.nb1.train <- table(learning.set$class, pred.labels.nb.train)
+blad.nb1.train <- (nrow(learning.set) - sum(diag(conf.mat.nb1.train))) / nrow(learning.set)
+
+pred.labels.nb <- predict(model.nb, newdata = test.set)
+conf.mat.nb1 <- table(test.set$class, pred.labels.nb)
+blad.nb1.test <- (nrow(test.set) - sum(diag(conf.mat.nb1))) / nrow(test.set)
+
+xconf.mat.nb1 <- xtable(conf.mat.nb1, label="tab:tab8", 
+                        caption="Macierz pomyłek dla klasyfikacji metodą Bayesa na zbiorze testowym (e1071)")
+print(xconf.mat.nb1, table.placement="H", comment=FALSE)
+```
+Błąd dla zbioru uczącego wynosi `r blad.nb1.train`, a dla zbioru testowego `r blad.nb1.test`. \newline
+
+Wniosek: Klasyfikacja z wykrozystaniem naiwnej metody Bayesa osiągnął perfekcyjną dokładność na zbiorze testowym, bezbłędnie przyporządkowując wszystkie 60 obiektów do ich rzeczywistych klas.Bardzo niski błąd uczenia w połączeniu z zerowym błędem testowym dowodzi doskonałej separowalności klas oraz braku zjawiska przeuczenia modelu. Wynik ten potwierdza, że algorytm ten wykazuje znakomitą zdolność uogólniającą w klasyfikacji zbioru Wine.
+
+#### Wykorzystanie biblioteki klaR.
+
+
+```{r Bayes_klaR, echo=FALSE}
+library(klaR)
+model.nb.kernel <- NaiveBayes(class~., data=learning.set, usekernel=TRUE)
+
+# prognozowane etykietki
+pred.labels.nb.kernel.train <- predict(model.nb.kernel, newdata = learning.set)$class
+pred.labels.nb.kernel.test <- predict(model.nb.kernel, newdata = test.set)$class
+
+```
+
+
+Macierz pomyłek dla zbioru testowego po klasyfikacji z wykorzystaniem naiwnego klasyfikatora Bayesa korzystając z bibliotek e1071 znajduje się w tabeli \ref{tab:tab9}.
+
+```{r Bayes_klaR_macierz, echo=FALSE, results='asis'}
+# macierz pomyłek
+conf.mat.nb.kernel.train <- table(learning.set$class, pred.labels.nb.kernel.train)
+blad.nb.kernel.train <- (nrow(learning.set) - sum(diag(conf.mat.nb.kernel.train))) / nrow(learning.set)
+blad.nb.kernel.train
+
+conf.mat.nb.kernel.test <- table(test.set$class, pred.labels.nb.kernel.test)
+blad.nb.kernel.test <- (nrow(test.set) - sum(diag(conf.mat.nb.kernel.test))) / nrow(test.set)
+
+xconf.mat.nb.kernel <- xtable(conf.mat.nb.kernel.test, label="tab:tab9", 
+                              caption="Macierz pomyłek dla klasyfikacji metodą Bayesa na zbiorze testowym(klaR)")
+print(xconf.mat.nb.kernel, table.placement="H", comment=FALSE)
+```
+Błąd dla zbioru uczącego wynosi `r blad.nb.kernel.train`, a dla zbioru testowego `r blad.nb.kernel.test`. \newline
+Wniosek: Klasyfikator Bayesa z wygładzaniem jądrowym z biblioteki klaR osiągnął bardzo wysokie dopasowanie, popełniając na zbiorze testowym jedynie dwa błędy.Zastosowanie nieparametrycznego szacowania gęstości pozwoliło obniżyć błąd uczenia do poziomu $0.85\%$, co oznacza lepsze dopasowanie do danych treningowych niż w przypadku standardowego modelu parametrycznego. Pomimo minimalnego wzrostu błędu na próbie testowej w porównaniu do pakietu e1071, model jądrowy potwierdził znakomitą zdolność generalizacji i stabilność na wielowymiarowym zbiorze Wine.
+
+#### Porównanie dla różnych podzbiorów
+
+Najpierw biorę podzbiór zmiennych, które wykazują najlepsze zdolnosci dyskrymiancyjne. \newline
+```{r zbior_best}
+learning.set.best <- learning.set[, c("V6", "V7", "V10", "V13", "class")]
+test.set.best <- test.set[, c("V6", "V7", "V10", "V13", "class")]
+```
+
+```{r bayes_e1071_best, echo=FALSE}
+library(e1071)
+
+model.nb.best <- naiveBayes(class ~ ., data = learning.set.best)
+pred.labels.nb.best.train <- predict(model.nb.best, newdata = learning.set.best)
+```
+Macierz pomyłek po klasyfikacji z wykorzystaniem naiwnego klasyfikatora Bayesa dla zbioru testowego biorąc podzbiór zmiennych o najleppszej zdolności dyskrymiancyjnej z użyciem biblioteki e107 znajduję się w tabeli \ref{tab:tab8_best}.
+```{r bayes_e1071_matrix_best, echo=FALSE, results='asis'}
+conf.mat.nb.best.train <- table(learning.set.best$class,
+                                pred.labels.nb.best.train)
+
+blad.nb.best.train <- (nrow(learning.set.best) -sum(diag(conf.mat.nb.best.train))) /nrow(learning.set.best)
+
+pred.labels.nb.best.test <- predict(model.nb.best,
+                                    newdata = test.set.best)
+
+conf.mat.nb.best.test <- table(test.set.best$class,
+                               pred.labels.nb.best.test)
+
+blad.nb.best.test <- (nrow(test.set.best) -
+                      sum(diag(conf.mat.nb.best.test))) /
+                      nrow(test.set.best)
+xconf.mat.nb.best <- xtable(
+  conf.mat.nb.best.test,
+  label = "tab:tab8_best",
+  caption = "Macierz pomyłek dla klasyfikacji metodą Bayesa (e1071) z wykorzystaniem cech 6, 7, 10 i 13"
+)
+
+print(xconf.mat.nb.best,
+      table.placement = "H",
+      comment = FALSE)
+```
+Błąd dla zbioru testowego wynosi `r blad.nb.best.test`, a dla zbioru uczącego `r blad.nb.best.train`.
+```{r bayes_klar_best, echo=FALSE}
+library(klaR)
+
+model.nb.kernel.best <- NaiveBayes(class ~ .,data = learning.set.best,usekernel = TRUE)
+
+pred.labels.nb.kernel.best.train <-predict(model.nb.kernel.best, newdata = learning.set.best)$class
+
+pred.labels.nb.kernel.best.test <-predict(model.nb.kernel.best, newdata = test.set.best)$class
+```
+Macierz pomyłek po klasyfikacji z wykorzystaniem naiwnego klasyfikatora Bayesa dla zbioru testowego biorąc podzbiór zmiennych o najleppszej zdolności dyskrymiancyjnej z użyciem biblioteki klaR znajduję się w tabeli \ref{tab9_best}.
+
+```{r bayes_klar_matrix, echo=FALSE, results='asis'}
+conf.mat.nb.kernel.best.train <- table(learning.set.best$class, pred.labels.nb.kernel.best.train)
+
+blad.nb.kernel.best.train <- (nrow(learning.set.best) -sum(diag(conf.mat.nb.kernel.best.train))) /nrow(learning.set.best)
+
+conf.mat.nb.kernel.best.test <-table(test.set.best$class, pred.labels.nb.kernel.best.test)
+
+blad.nb.kernel.best.test <-(nrow(test.set.best) -sum(diag(conf.mat.nb.kernel.best.test))) /nrow(test.set.best)
+
+xconf.mat.nb.kernel.best <- xtable(
+  conf.mat.nb.kernel.best.test,
+  label = "tab:tab9_best",
+  caption = "Macierz pomyłek dla klasyfikacji metodą Bayesa z wygładzaniem jądrowym (cechy 6, 7, 10 i 13)"
+)
+
+print(xconf.mat.nb.kernel.best,table.placement = "H", comment = FALSE)
+```
+Błąd dla zbioru testowego wynosi `r blad.nb.kernel.best.test`, a dla zbioru uczącego `r blad.nb.kernel.best.train`.
+
+Teraz biorę podzbiór zawierajacy cechy o najwyższej wariancji.
+
+```{r bayes_wariancje}
+learning.set.max.var <- learning.set[, c("V13", "V6", "V5", "V11", "class")]
+test.set.max.var     <- test.set[, c("V13", "V6", "V5", "V11", "class")]
+```
+
+```{r Bayes_e107_var, echo=FALSE}
+library(e1071)
+
+model.nb.max.var <- naiveBayes(class ~ ., data = learning.set.max.var)
+pred.labels.nb.max.var.train <- predict(model.nb.max.var, newdata = learning.set.max.var)
+```
+Macierz pomyłek po klasyfikacje metodą Bayesa dla zbioru testowego używając biblioteki e107 dla zbioru testowego znajduje się w tabeli \ref{tab8maxvar}.
+```{r Bayes_e107_matrix_var, echo=FALSE, results='asis'}
+conf.mat.nb.max.var.train <- table(learning.set.max.var$class, pred.labels.nb.max.var.train)
+
+blad.nb.max.var.train <- (nrow(learning.set.max.var) - sum(diag(conf.mat.nb.max.var.train))) / nrow(learning.set.max.var)
+
+pred.labels.nb.max.var.test <- predict(model.nb.max.var, newdata = test.set.max.var)
+
+conf.mat.nb.max.var.test <- table(test.set.max.var$class, pred.labels.nb.max.var.test)
+
+blad.nb.max.var.test <- (nrow(test.set.max.var) -sum(diag(conf.mat.nb.max.var.test))) /nrow(test.set.max.var)
+                       
+xconf.mat.nb.max.var <- xtable(
+  conf.mat.nb.max.var.test,
+  label = "tab:tab8maxvar",
+  caption = "Macierz pomyłek dla klasyfikacji metodą Bayesa (e1071) z wykorzystaniem cech o najwyższych wariancjach (V13, V6, V5, V11)"
+)
+
+print(xconf.mat.nb.max.var,table.placement = "H",comment = FALSE)
+```
+Bład dla zbioru testowego wynosi `r blad.nb.max.var.test`, a dla zbioru uczącego `r blad.nb.max.var.train`.
+```{r bayes_klar_wariancje, echo=FALSE}
+model.nb.kernel.max.var <- NaiveBayes(class ~ .,data = learning.set.max.var,usekernel = TRUE)
+
+pred.labels.nb.kernel.max.var.train <-
+  predict(model.nb.kernel.max.var,
+          newdata = learning.set.max.var)$class
+
+pred.labels.nb.kernel.max.var.test <-
+  predict(model.nb.kernel.max.var,
+          newdata = test.set.max.var)$class
+```
+Macierz pomyłek po klasyfikacje metodą Bayesa dla zbioru testowego używając biblioteki e107 dla zbioru testowego znajduje się w tabeli \ref{tab9maxvar}.
+```{r bayes_macierz_wariancje, echo=FALSE, results='asis'}
+conf.mat.nb.kernel.max.var.train <-table(learning.set.max.var$class,pred.labels.nb.kernel.max.var.train)
+
+blad.nb.kernel.max.var.train <-(nrow(learning.set.max.var) -sum(diag(conf.mat.nb.kernel.max.var.train))) /nrow(learning.set.max.var)
+
+conf.mat.nb.kernel.max.var.test <-table(test.set.max.var$class,pred.labels.nb.kernel.max.var.test)
+
+blad.nb.kernel.max.var.test <-(nrow(test.set.max.var) -sum(diag(conf.mat.nb.kernel.max.var.test))) /nrow(test.set.max.var)
+
+xconf.mat.nb.kernel.max.var <- xtable(
+  conf.mat.nb.kernel.max.var.test,
+  label = "tab:tab9maxvar",
+  caption = "Macierz pomyłek dla klasyfikacji metodą Bayesa z wygładzaniem jądrowym z wykorzystaniem cech o najwyższych wariancjach (V13, V6, V5, V11)"
+)
+
+print(xconf.mat.nb.kernel.max.var,table.placement = "H", comment = FALSE)
+```
+Bład dla zbioru testowego wynosi `r blad.nb.kernel.max.var.test`, a dla zbioru uczącego `r blad.nb.kernel.max.var.train`.
+
+
+```{r podsumowanie_podzbiory_bayes, echo=FALSE, results='asis'}
+library(xtable)
+library(knitr)
+
+podsumowanie_bayes <- data.frame(
+  Model = c(
+    "Bayes (e1071)", 
+    "Bayes (e1071)", 
+    "Bayes (e1071)",
+    "Bayes (klaR)", 
+    "Bayes (klaR)",
+    "Bayes (klaR)"
+  ),
+  Zbiór_cech = c(
+    "Wszystkie cechy", 
+    "Najlepsza dyskryminacja (V6, V7, V10, V13)", 
+    "Najwyższa wariancja (V13, V6, V5, V11)",
+    "Wszystkie cechy", 
+    "Najlepsza dyskryminacja (V6, V7, V10, V13)", 
+    "Najwyższa wariancja (V13, V6, V5, V11)"
+  ),
+  Blad_Trening = c(
+    blad.nb1.train, 
+    blad.nb.best.train, 
+    blad.nb.max.var.train,
+    blad.nb.kernel.train, 
+    blad.nb.kernel.best.train,
+    blad.nb.kernel.max.var.train
+  ),
+  Blad_Test = c(
+    blad.nb1.test, 
+    blad.nb.best.test, 
+    blad.nb.max.var.test,
+    blad.nb.kernel.test, 
+    blad.nb.kernel.best.test,
+    blad.nb.kernel.max.var.test
+  )
+)
+
+podsumowanie_bayes$Blad_Trening <- paste0(round(podsumowanie_bayes$Blad_Trening * 100, 2), "%")
+podsumowanie_bayes$Blad_Test    <- paste0(round(podsumowanie_bayes$Blad_Test * 100, 2), "%")
+
+colnames(podsumowanie_bayes) <- c("Klasyfikator", "Zestaw cech", "Błąd treningowy", "Błąd testowy")
+xpodsumowanie_bayes <- xtable( podsumowanie_bayes, align = "llp{5.5cm}cc", label = "tab:summary_bayes",caption = "Zestawienie błędów klasyfikacji dla wszystkich wariantów i podzbiorów cech po klasyfikacji naiwną metodą Bayesa")
+
+print(xpodsumowanie_bayes, table.placement= "H", include.rownames = FALSE,comment = FALSE
+)
+```
+
+Wniosek: Zbiorcza analiza wyników pokazuje, że klasyfikatory osiągnęły wyjątkowo wysoką skuteczność na zbiorze Wine, a najwyższą dokładność testową ($0\%$ błędu) zanotował model parametryczny z biblioteki e1071 dla pełnego zbioru cech oraz podzbioru o najlepszej dyskryminacji. Zawężenie przestrzeni opisowej do zaledwie czterech kluczowych cech ($V6, V7, V10, V13$) pozwoliło zachować bezbłędną generalizację modelu e1071 na próbie testowej, co potwierdza poprawność przeprowadzonej selekcji zmiennych i możliwość skutecznej redukcji wymiarowości danych.Z kolei oparcie klasyfikacji wyłącznie na cechach o najwyższej wariancji doprowadziło do widocznego spadku jakości obu algorytmów i wzrostu błędu testowego do $5\%$, co dowodzi, że sama zmienność liczbowa (zdominowana przez skalę cechy $V13$) nie jest tożsama z faktyczną zdolnością dyskryminacyjną zmiennych.Porównanie bibliotek wskazuje, że nieparametryczne wygładzanie jądrowe w pakiecie klaR silniej dopasowało się do danych treningowych (niższe błędy uczenia w każdym wariancie), jednak to klasyczny, parametryczny model gausowski z e1071 okazał się bardziej stabilny na niezależnej próbie testowej.Ostatecznie, minimalne różnice pomiędzy błędami uczenia a testowania we wszystkich konfiguracjach świadczą o braku przeuczenia modeli oraz o separowalności badanych klas win w wielowymiarowej przestrzeni cech.
+
+#### Cross Validation
+
+```{r bayes_cross_validation, echo=FALSE}
+library(ipred)
+my.predict.bayes <- function(model, newdata) predict(model, newdata = newdata, type = "class")
+my.bayes.wrapper <- function(formula, data) naiveBayes(formula, data = data)
+
+set.seed(123)
+
+# 10-fold Cross-Validation
+err.bayes.cv <- errorest(class ~ ., data = dane, 
+                         model = my.bayes.wrapper, predict = my.predict.bayes, 
+                         estimator = "cv", est.para = control.errorest(k = 10))$error
+
+# Bootstrap
+err.bayes.boot <- errorest(class ~ ., data = dane, 
+                           model = my.bayes.wrapper, predict = my.predict.bayes, 
+                           estimator = "boot", est.para = control.errorest(nboot = 50))$error
+
+#.632plus
+err.bayes.632 <- errorest(class ~ ., data = dane, 
+                          model = my.bayes.wrapper, predict = my.predict.bayes, 
+                          estimator = "632plus", est.para = control.errorest(nboot = 50))$error
+```
+
+
+Błedy po cross validation znajdują się w tabeli \ref{tab:bayes_cv}
+```{r bayes_porownananie_cv, echo=FALSE, results='asis'}
+tabela_cv_wyniki <- data.frame(
+  Metoda_Estymacji = c(
+    "10-fold cross validation", 
+    "Bootstrap ", 
+    ".632plus)"
+  ),
+  Blad_Klasyfikacji = c(err.bayes.cv, err.bayes.boot, err.bayes.632)
+)
+
+
+tabela_cv_wyniki$Blad_Klasyfikacji <- paste0(round(tabela_cv_wyniki$Blad_Klasyfikacji * 100, 2), "%")
+
+
+colnames(tabela_cv_wyniki) <- c("Metoda szacowania błędu", "Oszacowany błąd uogólnienia")
+
+x_tabela_cv <- xtable(
+  tabela_cv_wyniki,
+  align = "llc",
+  label = "tab:bayes_cv",
+  caption = "Ocena zdolności uogólniającej Naiwnego Klasyfikatora Bayesa przy użyciu różnych metod cross validation"
+)
+
+
+print(
+  x_tabela_cv,
+  table.placement = "H",
+  include.rownames = FALSE,
+  comment = FALSE
+)
+```
+Wniosek: Wszystkie trzy metody potwierdziły bardzo wysoką skuteczność klasyfikatora, pokazując, że realny błąd uogólnienia modelu jest stabilny i wynosi zaledwie około 2–3%.Wyniki walidacji krzyżowej ($2.81\%$) oraz bootstrapu ($2.89\%$) są do siebie bardzo zbliżone, co udowadnia, że model nie jest wrażliwy na losowe tasowanie i podziały danych.Uzyskane wartości pokazują również, że wcześniejszy błąd $0\%$ na zbiorze testowym był wynikiem wyjątkowo pomyślnego podziału próby, a rzeczywista skuteczność klasyfikatora na całkowicie nowych danych wynosi około $97\%$
+
+### Drzewa
+
+```{r drzewa, echo=FALSE}
+library(rpart)
+library(xtable)
+library(knitr)
+
+t_all_0  <- rpart(class ~ ., data = learning.set, method = "class", control = rpart.control(cp = 0, minsplit = 2))
+t_best_0 <- rpart(class ~ V6 + V7 + V10 + V13, data = learning.set, method = "class", control = rpart.control(cp = 0, minsplit = 2))
+t_var_0  <- rpart(class ~ V13 + V6 + V5 + V11, data = learning.set, method = "class", control = rpart.control(cp = 0, minsplit = 2))
+
+t_all_01  <- rpart(class ~ ., data = learning.set, method = "class", control = rpart.control(cp = 0.01))
+t_best_01 <- rpart(class ~ V6 + V7 + V10 + V13, data = learning.set, method = "class", control = rpart.control(cp = 0.01))
+t_var_01  <- rpart(class ~ V13 + V6 + V5 + V11, data = learning.set, method = "class", control = rpart.control(cp = 0.01))
+
+t_all_2  <- rpart(class ~ ., data = learning.set, method = "class", control = rpart.control(cp = 0.2))
+t_best_2 <- rpart(class ~ V6 + V7 + V10 + V13, data = learning.set, method = "class", control = rpart.control(cp = 0.2))
+t_var_2  <- rpart(class ~ V13 + V6 + V5 + V11, data = learning.set, method = "class", control = rpart.control(cp = 0.2))
+
+
+
+m_all_0  <- table(test.set$class, predict(t_all_0, test.set, type = "class"))
+m_best_0 <- table(test.set$class, predict(t_best_0, test.set, type = "class"))
+m_var_0  <- table(test.set$class, predict(t_var_0, test.set, type = "class"))
+
+m_all_01  <- table(test.set$class, predict(t_all_01, test.set, type = "class"))
+m_best_01 <- table(test.set$class, predict(t_best_01, test.set, type = "class"))
+m_var_01  <- table(test.set$class, predict(t_var_01, test.set, type = "class"))
+
+m_all_2  <- table(test.set$class, predict(t_all_2, test.set, type = "class"))
+m_best_2 <- table(test.set$class, predict(t_best_2, test.set, type = "class"))
+m_var_2  <- table(test.set$class, predict(t_var_2, test.set, type = "class"))
+
+
+licz_blad <- function(prawdziwe, przewidziane, n) {
+  tab <- table(prawdziwe, przewidziane)
+  return((n - sum(diag(tab))) / n)
+}
+
+err_tr_all_0  <- licz_blad(learning.set$class, predict(t_all_0, learning.set, type = "class"), n.learning)
+err_te_all_0  <- (n.test - sum(diag(m_all_0))) / n.test
+
+err_tr_best_0 <- licz_blad(learning.set$class, predict(t_best_0, learning.set, type = "class"), n.learning)
+err_te_best_0 <- (n.test - sum(diag(m_best_0))) / n.test
+
+err_tr_var_0  <- licz_blad(learning.set$class, predict(t_var_0, learning.set, type = "class"), n.learning)
+err_te_var_0  <- (n.test - sum(diag(m_var_0))) / n.test
+
+err_tr_all_01  <- licz_blad(learning.set$class, predict(t_all_01, learning.set, type = "class"), n.learning)
+err_te_all_01  <- (n.test - sum(diag(m_all_01))) / n.test
+
+err_tr_best_01 <- licz_blad(learning.set$class, predict(t_best_01, learning.set, type = "class"), n.learning)
+err_te_best_01 <- (n.test - sum(diag(m_best_01))) / n.test
+
+err_tr_var_01  <- licz_blad(learning.set$class, predict(t_var_01, learning.set, type = "class"), n.learning)
+err_te_var_01  <- (n.test - sum(diag(m_var_01))) / n.test
+
+err_tr_all_2  <- licz_blad(learning.set$class, predict(t_all_2, learning.set, type = "class"), n.learning)
+err_te_all_2  <- (n.test - sum(diag(m_all_2))) / n.test
+
+err_tr_best_2 <- licz_blad(learning.set$class, predict(t_best_2, learning.set, type = "class"), n.learning)
+err_te_best_2 <- (n.test - sum(diag(m_best_2))) / n.test
+
+err_tr_var_2  <- licz_blad(learning.set$class, predict(t_var_2, learning.set, type = "class"), n.learning)
+err_te_var_2  <- (n.test - sum(diag(m_var_2))) / n.test
+```
+```{r macierz_drzewo_wszystkie, echo=FALSE, results='asis'}
+x_m_all_0 <- xtable(m_all_0, 
+                    caption = "Macierz pomyłek dla zbioru testowego", 
+                    label = "tab:mat_all_0")
+print(x_m_all_0, table.placement = "H", comment = FALSE)
+```
+
+```{r macierz_drzewo_cechy, echo=FALSE, results='asis'}
+x_m_best_0 <- xtable(m_best_0, 
+                      caption = "Macierz pomyłek dla zbioru testowego (Wybrane cechy V6, V7, V10, V13, cp = 0)", 
+                      label = "tab:mat_best_0")
+print(x_m_best_0, table.placement = "H", comment = FALSE)
+```
+```{r macierz_drzewo_wariancje, echo=FALSE, results='asis'}
+x_m_var_0 <- xtable(m_var_0, 
+                      caption = "Macierz pomyłek dla zbioru testowego (Najwyższa wariancja V13, V6, V5, V11, cp = 0)", 
+                      label = "tab:mat_var_0")
+print(x_m_var_0, table.placement = "H", comment = FALSE)
+```
+```{r drzewa_podsumowanie_cp, echo=FALSE, results='asis'}
+tabela_wynikow_cp <- data.frame(
+  Zestaw_cech = rep(c("Wszystkie cechy", 
+                      "V6, V7, V10, V13", 
+                      "V13, V6, V5, V11"), each = 3),
+  Parametr_CP = rep(c("0.2", 
+                      "0.01", 
+                      "0.0"), 3),
+  Blad_Uczenia = c(
+    err_tr_all_2, err_tr_all_01, err_tr_all_0,
+    err_tr_best_2, err_tr_best_01, err_tr_best_0,
+    err_tr_var_2, err_tr_var_01, err_tr_var_0
+  ),
+  Blad_Testowy = c(
+    err_te_all_2, err_te_all_01, err_te_all_0,
+    err_te_best_2, err_te_best_01, err_te_best_0,
+    err_te_var_2, err_te_var_01, err_te_var_0
+  )
+)
+
+tabela_wynikow_cp$Blad_Uczenia <- paste0(round(tabela_wynikow_cp$Blad_Uczenia * 100, 2), "%")
+tabela_wynikow_cp$Blad_Testowy <- paste0(round(tabela_wynikow_cp$Blad_Testowy * 100, 2), "%")
+
+colnames(tabela_wynikow_cp) <- c("Zestaw cech", "Parametr cp", "Błąd uczenia", "Błąd testowy")
+
+x_tabela_cp <- xtable(
+  tabela_wynikow_cp,
+  align = "llp{5cm}cc",
+  label = "tab:drzewa_pelne_cp",
+  caption = "Zestawienie błędów uczenia oraz testowania dla drzew klasyfikacyjnych przy zmiennych parametrach cp i podzbiorach cech"
+)
+
+print(
+  x_tabela_cp,
+  table.placement = "H",
+  include.rownames = FALSE,
+  comment = FALSE
+)
+```
+
+Wniosek: Wyzerowanie parametru ($cp = 0.0$) zmusza algorytm do maksymalnego rozbudowania drzewa, co w każdym przypadku dało idealny błąd uczenia ($0\%$), ale z powodu nadmiernego skomplikowania struktury mogło pogorszyć wyniki testowe. Ustawienie $cp = 0.2$ za wcześnie zatrzymało budowę drzewa – powstały modele zbyt proste, co poskutkowało najwyższymi błędami testowymi w zestawieniu, sięgającymi aż $21.67\%$. Najwyższą ogólną skuteczność wykazało drzewo zbudowane na cechach o najlepszej dyskryminacji ($V6, V7, V10, V13$) przy $cp = 0.0$, osiągając najniższy błąd testowy na poziomie zaledwie $6.67\%$.Zbiór cech o najwyższej wariancji dał najgorsze rezultaty – przy $cp = 0.0$ błąd testowy wzrósł tam aż do $15\%$, co potwierdza, że duża rozpiętość liczbowa danych (wariancja) nie oznacza, że zmienna dobrze rozróżnia klasy.Dla zbioru Wine optymalną strategią jest selekcja zmiennych pod kątem ich zdolności dyskryminacyjnej, ponieważ chroni to model przed chaosem informacyjnym i zapewnia stabilniejszą klasyfikację niż ślepy wybór cech o największej zmienności. \newline
+Drzewo klasyfikacyjne znajduje się na rysunku \ref{fig:drzewo_wykres}.
+
+```{r drzewo_wykres, echo=FALSE, fig.width = 5, fig.height = 4}
+library(rpart.plot)
+rpart.plot(t_all_0, main = "Drzewo klasyfikacyjne", box.palette = "Purples",, shadow.col = "gray", nn = TRUE)
+```
+```{r drzewo_cv, echo=FALSE}
+
+my.predict.tree <- function(model, newdata) predict(model, newdata = newdata, type = "class")
+my.tree.wrapper  <- function(formula, data) rpart(formula, data = data, method = "class")
+
+set.seed(123)
+
+err.tree.cv <- errorest(class ~ ., data = dane, model = my.tree.wrapper, predict = my.predict.tree, estimator = "cv", est.para = control.errorest(k = 10))$error
+err.tree.boot <- errorest(class ~ ., data = dane, model = my.tree.wrapper, predict = my.predict.tree, estimator = "boot", est.para = control.errorest(nboot = 50))$error
+err.tree.632 <- errorest(class ~ ., data = dane, model = my.tree.wrapper, predict = my.predict.tree, estimator = "632plus", est.para = control.errorest(nboot = 50))$error
+
+```
+```{r drzew_cv_tabela, echo=FALSE, results='asis'}
+library(xtable)
+library(knitr)
+
+tabela_cv_tree <- data.frame(
+  Metoda = c("10-fold cross-validation", "Bootstrap", ".632 plus"),
+  Blad_Uogolnienia = c(err.tree.cv, err.tree.boot, err.tree.632)
+)
+
+tabela_cv_tree$Blad_Uogolnienia <- paste0(round(tabela_cv_tree$Blad_Uogolnienia * 100, 2), "%")
+colnames(tabela_cv_tree) <- c("Metoda szacowania błędu", "Oszacowany błąd uogólnienia")
+
+x_tabela_cv_tree <- xtable(
+  tabela_cv_tree,
+  align = "llc",
+  label = "tab:cv_drzewo",
+  caption = "Ocena zdolności uogólniającej drzewa decyzyjnego przy użyciu różnych metod cross-validation"
+)
+
+print(
+  x_tabela_cv_tree,
+  table.placement = "H",
+  include.rownames = FALSE,
+  comment = FALSE
+)
+```
+Wniosek: Wyniki metod walidacyjnych pokazują, że drzewo decyzyjne osiąga realną skuteczność na poziomie około $88\% - 90\%$, co oznacza, że jest modelem nieco słabszym od wcześniejszego klasyfikatora Bayesa. Najniższy błąd wskazany przez metodę .632+ ($9.46\%$) wynika z faktu, że algorytm ten najlepiej ze wszystkich trzech radzi sobie z dokładną oceną modeli na mniejszych zbiorach danych.Zbiorcze zestawienie tych wyników (błędy w okolicach $10\% - 12\%$) udowadnia, że pojedynczy test na zbiorze testowym ($8.33\%$) był nieco zbyt optymistyczny.
+
+
+
+### kNN
+Konieczna jest standaryzacja danych aby użyć metody k-najbliższych sąsiadów
+```{r r standaryzacja_knn}
+learning.sd<-scale(learning.set[,-1])
+test.sd<-scale(test.set[,-1])
+```
+
+
+```{r wybor, echo=FALSE}
+wybrane_dyskryminacja <- c("V6", "V7", "V10", "V13")
+wybrane_wariancja     <- c("V13", "V6", "V5", "V11")
+learning.sd.best <- learning.sd[, wybrane_dyskryminacja]
+test.sd.best     <- test.sd[, wybrane_dyskryminacja]
+
+learning.sd.var  <- learning.sd[, wybrane_wariancja]
+test.sd.var      <- test.sd[, wybrane_wariancja]
+```
+```{r knn, echo=FALSE}
+pred.knn.train_k1 <- knn(train = learning.sd, test = learning.sd, cl = learning.set$class, k = 1)
+pred.knn.test_k1  <- knn(train = learning.sd, test = test.sd, cl = learning.set$class, k = 1)
+error.knn.train_k1 <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train_k1)))) / n.learning
+error.knn.test_k1  <- (n.test - sum(diag(table(test.set$class, pred.knn.test_k1)))) / n.test
+
+# k = 3
+pred.knn.train_k3 <- knn(train = learning.sd, test = learning.sd, cl = learning.set$class, k = 3)
+pred.knn.test_k3  <- knn(train = learning.sd, test = test.sd, cl = learning.set$class, k = 3)
+error.knn.train_k3 <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train_k3)))) / n.learning
+error.knn.test_k3  <- (n.test - sum(diag(table(test.set$class, pred.knn.test_k3)))) / n.test
+
+# k = 5
+pred.knn.train5   <- knn(train = learning.sd, test = learning.sd, cl = learning.set$class, k = 5)
+pred.knn.test5    <- knn(train = learning.sd, test = test.sd, cl = learning.set$class, k = 5)
+error.knn.train5   <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train5)))) / n.learning
+error.knn.test5    <- (n.test - sum(diag(table(test.set$class, pred.knn.test5)))) / n.test
+
+# k = 7
+pred.knn.train_k7 <- knn(train = learning.sd, test = learning.sd, cl = learning.set$class, k = 7)
+pred.knn.test_k7  <- knn(train = learning.sd, test = test.sd, cl = learning.set$class, k = 7)
+error.knn.train_k7 <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train_k7)))) / n.learning
+error.knn.test_k7  <- (n.test - sum(diag(table(test.set$class, pred.knn.test_k7)))) / n.test
+
+# k = 8
+pred.knn.train_k8 <- knn(train = learning.sd, test = learning.sd, cl = learning.set$class, k = 8)
+pred.knn.test_k8  <- knn(train = learning.sd, test = test.sd, cl = learning.set$class, k = 8)
+error.knn.train_k8 <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train_k8)))) / n.learning
+error.knn.test_k8  <- (n.test - sum(diag(table(test.set$class, pred.knn.test_k8)))) / n.test
+
+# k = 11
+pred.knn.train_k11 <- knn(train = learning.sd, test = learning.sd, cl = learning.set$class, k = 11)
+pred.knn.test_k11  <- knn(train = learning.sd, test = test.sd, cl = learning.set$class, k = 11)
+error.knn.train_k11 <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train_k11)))) / n.learning
+error.knn.test_k11  <- (n.test - sum(diag(table(test.set$class, pred.knn.test_k11)))) / n.test
+
+pred.knn.train5.best <- knn(train = learning.sd.best, test = learning.sd.best, cl = learning.set$class, k = 5)
+pred.knn.test5.best  <- knn(train = learning.sd.best, test = test.sd.best, cl = learning.set$class, k = 5)
+error.knn.train5.best <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train5.best)))) / n.learning
+error.knn.test5.best  <- (n.test - sum(diag(table(test.set$class, pred.knn.test5.best)))) / n.test
+
+pred.knn.train5.var  <- knn(train = learning.sd.var, test = learning.sd.var, cl = learning.set$class, k = 5)
+pred.knn.test5.var   <- knn(train = learning.sd.var, test = test.sd.var, cl = learning.set$class, k = 5)
+error.knn.train5.var  <- (n.learning - sum(diag(table(learning.set$class, pred.knn.train5.var)))) / n.learning
+error.knn.test5.var   <- (n.test - sum(diag(table(test.set$class, pred.knn.test5.var)))) / n.test
+```
+
+```{r knn_podsumowanie, echo=FALSE, results='asis'}
+podsumowanie_knn <- data.frame(
+  Zestaw_cech = c(rep("Wszystkie cechy", 6), 
+                  "Najlepsza dyskryminacja (V6, V7, V10, V13)", 
+                  "Najwyższa wariancja (V13, V6, V5, V11)"),
+  Parametr_k = c("k = 1", "k = 3", "k = 5 (Domyślne)", "k = 7", "k = 8", "k = 11", 
+                 "k = 5 (Optymalne)", "k = 5 (Optymalne)"),
+  Blad_Uczacy = c(
+    error.knn.train_k1, error.knn.train_k3, error.knn.train5, 
+    error.knn.train_k7, error.knn.train_k8, error.knn.train_k11,
+    error.knn.train5.best, error.knn.train5.var
+  ),
+  Blad_Testowy = c(
+    error.knn.test_k1, error.knn.test_k3, error.knn.test5, 
+    error.knn.test_k7, error.knn.test_k8, error.knn.test_k11,
+    error.knn.test5.best, error.knn.test5.var
+  )
+)
+
+podsumowanie_knn$Blad_Uczacy  <- paste0(round(podsumowanie_knn$Blad_Uczacy * 100, 2), "%")
+podsumowanie_knn$Blad_Testowy <- paste0(round(podsumowanie_knn$Blad_Testowy * 100, 2), "%")
+
+colnames(podsumowanie_knn) <- c("Zestaw cech", "Liczba sąsiadów (k)", "Błąd uczenia", "Błąd testowy")
+
+x_knn_summary <- xtable(
+  podsumowanie_knn,
+  align = "llp{4cm}cc", 
+  label = "tab:knn_zbiorcze",
+  caption = "Zbiorcze zestawienie błędów uczenia oraz testowania dla klasyfikacji metodą k-NN przy zmiennych wartościach k oraz podzbiorach cech"
+)
+
+print(
+  x_knn_summary,
+  table.placement = "H",
+  include.rownames = FALSE,
+  comment = FALSE
+)
+```
+Dobór liczby sąsiadów wyraźnie wpływa na stopień skomplikowania granic decyzyjnych modelu. Dla $k = 1$ obserwujemy przeuczenie. Model osiąga perfekcyjny błąd uczenia ($0\%$). Mimo to, błąd testowy na poziomie $6.67\%$ pokazuje, że model zachował dobre właściwości predykcyjne.Wraz ze wzrostem $k$ ($k=3$ do $k=8$) błąd uczenia stabilizuje się na poziomie $4.24\%$, a błąd testowy nieznacznie rośnie. Zwiększanie liczby sąsiadów wygładza granice decyzyjne, ale zbyt wysokie $k$ (np. $k=8$, błąd testowy $10\%$) zaczyna zbyt mocno uśredniać wyniki. Dla $k = 11$ odnotowano najniższy błąd testowy ($5\%$) przy jednoczesnym wzroście błędu uczenia ($5.93\%$). Świadczy to o bardzo dobrych zdolnościach uogólniających modelu dla tej konkretnej konfiguracji na zbiorze testowym.  Przy domyślnym parametrze $k = 5$, ograniczenie przestrzeni opisowej do wyznaczonych podzbiorów zmieniło strukturę błędów.Najlepsza dyskryminacja ($V6, V7, V10, V13$) uzyskała błąd testowy na poziomie $8.33\%$ – dokładnie taki sam jak pełen zestaw zmiennych. Oznacza to, że zredukowanie liczby cech z 13 do zaledwie 4 pozwoliło zachować identyczną jakość klasyfikacji. Podzbió z najwyższą wariancją ($V13, V6, V5, V11$) okazał się zaskakująco efektywny dla metody $k$-NN, osiągając niski błąd testowy równy $6.67\%$.
+
+
+```{r cross_validation_knn, echo=FALSE}
+library(ipred)
+
+my.predict <- function(model, newdata)
+  predict(model, newdata = newdata, type = "class")
+
+my.ipredknn <- function(formula1, data1, ile.sasiadow)
+  ipredknn(formula = formula1, data = data1, k = ile.sasiadow)
+
+set.seed(123)
+#10-fold cross-validation
+err.knn.cv<-errorest(class~., dane, model=my.ipredknn, predict=my.predict, estimator="cv",
+         est.para=control.errorest(k = 10), ile.sasiadow=5)$error
+#bootstrap
+err.knn.boot<-errorest(class ~., dane , model=my.ipredknn, predict=my.predict, estimator="boot",
+         est.para=control.errorest(nboot = 50), ile.sasiadow=5)$error
+#.632plus
+err.knn.632<-errorest(class ~., dane, model=my.ipredknn, predict=my.predict, estimator="632plus",
+         est.para=control.errorest(nboot = 50), ile.sasiadow=5)$error
+```
+```{r knn_cv_podsumowanie, echo=FALSE, results='asis'}
+library(xtable)
+tabela_cv_knn <- data.frame(
+  Metoda = c("10-fold cross-validation", "Bootstrap", ".632 plus"),
+  Blad_Uogolnienia = c(err.knn.cv, err.knn.boot, err.knn.632)
+)
+
+tabela_cv_knn$Blad_Uogolnienia <- paste0(round(tabela_cv_knn$Blad_Uogolnienia * 100, 2), "%")
+
+colnames(tabela_cv_knn) <- c("Metoda szacowania błędu", "Oszacowany błąd uogólnienia")
+
+x_tabela_cv_knn <- xtable(
+  tabela_cv_knn,
+  align = "llc",
+  label = "tab:cv_knn_metody",
+  caption = "Ocena zdolności uogólniającej klasyfikatora k-NN (dla k=5) przy użyciu różnych metod walidacji krzyżowej i bootstrapu"
+)
+
+print(
+  x_tabela_cv_knn,
+  table.placement = "H",
+  include.rownames = FALSE,
+  comment = FALSE
+)
+```
+Uzyskane wyniki metod cross validation wskazują na wysoki błąd uogólnienia klasyfikatora k-NN (w przedziale $27.09\% - 30.43\%$). Model ten charakteryzuje się znacznie niższą skutecznością w porównaniu do wcześniej analizowanych algorytmów.Najwyższy błąd odnotowany dla tradycyjnego bootstrapu ($30.43\%$) wynika z jego tendencji do pesymistycznego oceniania modeli, podczas gdy estymator .632plus skutecznie to obciążenie koryguje, obniżając szacowany błąd do poziomu $27.09\%$.Ostatecznie, stabilne i zbliżone do siebie wartości wszystkich trzech wskaźników (błąd na poziomie około $30\%$) dowodzą, że model poprawnie klasyfikuje nowe dane w zaledwie $70\%$ przypadków, co czyni go mało efektywnym dla tego zbioru danych. \newline
+Sprawdzenie, czy i w jakim stopniu liczba sąsiadów wpływa na skuteczność algorytmu k-NN (metoda: 3-fold cross-validation) znajduje sie na wykresie \ref{wykres_ile_k}
+```{r wykres_ile_k, echo=FALSE, fig.width = 5, fig.height = 4}
+
+dane_std <- as.data.frame(scale(dane[, -1]))
+dane_std$class <- dane$class
+
+liczba.sasiadow.zakres <- 1:15
+
+wyniki1 <- sapply(liczba.sasiadow.zakres, function(k)
+  errorest(class ~., data = dane_std, model=my.ipredknn, predict=my.predict, estimator="cv", 
+           est.para=control.errorest(k = 3), ile.sasiadow=k)$error)
+
+plot(liczba.sasiadow.zakres, wyniki1, type="b", col="purple", lwd=3, 
+     main="Wpływ liczby sąsiadów na błąd klasyfikacji", xlab="k (liczba sąsiadów)", 
+     ylab="Błąd klasyfikacji (3-fold Cross-Validation)")
+grid()
+
+```
+
+
+
+## Podpunkt (f): Końcowe wnioski - podsumowanie.
+<!--
+
+Na podstawie przeprowadzonej analizy, spróbuj odpowiedzie¢ na następujące 
+pytania:
+
+- Dla jakiego podzbioru zmiennych predykcyjnych i dla jakich parametrów 
+  poszczególnych metod otrzymujemy najlepsze wyniki?
+  
+- Która z metod klasyfikacyjnych daje lepsze, a które gorsze rezultaty 
+  w przypadku analizowanych danych?
+  
+- Czy wybór schematu oceny dokładności miał istotny wpływ na wnioski 
+  dotyczące skuteczności metod?
+
+-->
+Na podstawie przeprowadzonych eksperymentów najwyższą skutecznością klasyfikacji wykazał się klasyfikator naiwny Bayesa, który zdecydowanie przewyższył pozostałe analizowane metody. Najsłabsze wyniki uzyskał natomiast algorytm $k$-najbliższych sąsiadów ($k$-NN), dla którego błąd uogólnienia wyznaczony metodą walidacji krzyżowej osiągał poziom około $30%$. Drzewa decyzyjne osiągnęły wyniki pośrednie, zapewniając stabilną skuteczność klasyfikacji mieszczącą się w przedziale od około $88%$ do $90%$.
+
+Analiza różnych zestawów cech wykazała, że dla większości badanych algorytmów najlepsze rezultaty zapewniał podzbiór zmiennych charakteryzujących się największą mocą dyskryminacyjną ($V6$, $V7$, $V10$, $V13$). Ograniczenie przestrzeni cech do tych czterech zmiennych umożliwiło znaczące uproszczenie modeli bez utraty jakości predykcji, a w niektórych przypadkach nawet przyczyniło się do poprawy uzyskiwanych wyników względem pełnego zestawu trzynastu atrybutów.
+
+W odniesieniu do parametrów modeli zauważono, że w przypadku drzew decyzyjnych nadmierne przycinanie struktury drzewa ($cp = 0.2$) prowadziło do wyraźnego niedouczenia, co negatywnie wpływało na skuteczność klasyfikacji. Dla metody $k$-NN najkorzystniejsze wyniki uzyskano przy skrajnych wartościach parametru liczby sąsiadów, tj. dla $k = 1$ oraz $k = 11$, odpowiadających odpowiednio bardzo lokalnemu i silnie wygładzonemu modelowi.
+
+Zastosowany sposób estymacji jakości klasyfikatorów nie wpłynął na ogólną kolejność badanych metod – niezależnie od wykorzystanej procedury oceny, klasyfikator naiwny Bayesa pozostawał najlepszym modelem, natomiast $k$-NN uzyskiwał najsłabsze rezultaty. Wykorzystanie bardziej zaawansowanych technik walidacyjnych, takich jak 10-krotna walidacja krzyżowa, Bootstrap czy estymator .632+, pozwoliło jednak uzyskać bardziej realistyczną ocenę błędu uogólnienia oraz wykazało, że wyniki oparte wyłącznie na pojedynczym podziale danych mogą być nadmiernie optymistyczne.
+
+Spośród wszystkich analizowanych metod oceny jakości modeli estymator .632+ okazał się najbardziej stabilny i najmniej podatny na obciążenia estymacyjne, dostarczając najbardziej wiarygodnych oszacowań błędu uogólnienia i stanowiąc najpewniejszy punkt odniesienia dla porównania badanych klasyfikatorów.

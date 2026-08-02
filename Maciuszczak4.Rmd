@@ -1,0 +1,724 @@
+---
+title: "Sprawozdanie z listy 4"
+author: "Wiktoria Maciuszczak,   album 287348"
+date: "`r Sys.Date()`"
+output:
+  bookdown::pdf_document2:
+    toc: true
+    fig_caption: true
+    fig_width: 6.5
+    fig_height: 5
+    number_sections: true
+  html_document:
+    toc: true
+    df_print: paged
+subtitle: Eksploracja danych
+header-includes:
+- \usepackage[OT4]{polski}
+- \usepackage[utf8]{inputenc}
+- \usepackage{graphicx}
+- \usepackage{float}
+fontsize: 12pt
+---
+
+    
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+    
+library(xtable) # do tworzenia tabel texowych w pdf
+library(arules) # zawiera funkcję discretize() do zadania 1
+library(e1071)  # zawiera funkcję compareMatchedClasses() do zadania 1
+library(rpart.plot)
+library(ipred)
+library(randomForest)
+library(HDclassif)
+library(e1071)
+library(knitr)
+library(clValid)
+```
+    
+    
+# Zadanie 1: Zaawansowane metody klasyfikacji (kontynuacja zad.2 z listy nr 3).
+    
+## Podpunkt (a): Rodziny klasyfikatorów/uczenie zespołowe (ang. ensemble learning).
+<!--
+- Zastosuj przynajmniej dwa algorytmy typu ensemble learning 
+  (tzn. takie metody jak bagging, boosting i random forest) 
+  do konstrukcji reguł klasyfikacyjnych oraz zbadaj ich dokładność.
+
+  Czy otrzymujemy istotną redukcję błędu klasyfikacji w porównaniu 
+  do klasyfikatora bazowego (tj. pojedynczego drzewa klasyfikacyjnego)? 
+
+  Czy występują istotne różnice w dokładności klasyfikacji pomiędzy 
+  różnymi metodami konstrukcji klasyfikatorów złożonych?
+-->
+```{r dane, echo=FALSE, results='asis'}
+#wczytanie danych
+library(HDclassif)
+data(wine)
+dane<-wine
+dane$class<-as.factor(dane$class)
+```
+```{r podzial_uczece_testowe}
+# podział danych na zbiór testowy i uczący
+set.seed(123)
+indeksy <- sample(1:nrow(dane), size = 0.7 * nrow(dane))
+dane_uczace <- dane[indeksy, ]
+dane_testowe <- dane[-indeksy, ]
+```
+
+### Klasyfikator bazowy
+
+```{r pojedyncze_drzewo, fig.cap="Pojedyncze drzewo dla zbioru wine"}
+# uczący
+model_drzewo <- rpart(class ~ ., data = dane_uczace, method = "class")
+pred_drzewo_ucz <- predict(model_drzewo, newdata = dane_uczace, type = "class")
+err_drzewo_ucz <- mean(pred_drzewo_ucz != dane_uczace$class)
+# testowy
+pred_drzewo_test <- predict(model_drzewo, newdata = dane_testowe, type = "class")
+err_drzewo_test <- mean(pred_drzewo_test != dane_testowe$class)
+```
+Błąd dla pojedynczego drzewa na zbiorze testowym wynosi `r err_drzewo_test`, na zbiorze uczącym `r err_drzewo_ucz`.
+Wykres pojedynczego drzewa znajduje się na rysunku \@ref(fig:drzewo-wykres).
+```{r drzewo-wykres, echo=FALSE, fig.cap="Klasyfikator bazowy", fig.width=5, fig.height=4}
+library(rpart)
+library(rpart.plot)
+rpart.plot(model_drzewo, main = "Pojedyncze drzewo")
+```
+### Bagging
+
+```{r bagging}
+# model
+model_bagging <- bagging(class ~ ., data = dane_uczace, nbagg = 25)
+# uczacy
+pred_bag_ucz <- predict(model_bagging, newdata = dane_uczace, type = "class")
+err_bag_ucz <- mean(pred_bag_ucz != dane_uczace$class)
+# testowy
+pred_bag_test <- predict(model_bagging, newdata = dane_testowe, type = "class")
+err_bag_test <- mean(pred_bag_test != dane_testowe$class)
+```
+Bład na zbiorze testowym wynosi `r err_bag_test`,a na uczącym `r err_bag_ucz`.
+Wizualizacja jaka liczba replikacji wpływa na dokładność modelu znajduje się na rysunku \@ref(fig:badanie-liczby-drzew-bagging).
+
+```{r badanie-liczby-drzew-bagging, echo=FALSE, fig.cap="Zależność dokładnosci modelu od  liczby replikacji", fig.width=5, fig.height=4}
+B_vector <- c(1, 5, 10, 20, 30, 50, 100)
+bag_errors <- sapply(B_vector, function(b) {
+m <- bagging(class ~ ., data = dane_uczace, nbagg = b)
+p <- predict(m, newdata = dane_testowe, type = "class")
+mean(p != dane_testowe$class)
+})
+
+plot(B_vector, bag_errors, type = "b", col = "blue", pch = 19,
+xlab = "Liczba drzew (B)", ylab = "Błąd na zbiorze testowym",
+main = "Wpływ liczby replikacji na dokładność modelu", cex.main=0.8)
+grid()
+```
+Wykres pokazuje, że dla małej liczby drzew (B < 5) błąd testowy jest najwyższy, po czym gwałtownie spada. Przy dużej liczbie replikacji B = 100 błąd nie rośnie, a model stabilizuje się na bardzo niskim poziomie, czyli jest odporny na przeuczenie.
+
+### Boosting
+
+```{r boosting}
+# model
+model_boosting <- adabag::boosting(class ~ ., data = dane_uczace, mfinal = 25)
+# uczacy
+pred_boost_ucz <- predict(model_boosting, newdata = dane_uczace)
+err_boost_ucz <- mean(pred_boost_ucz$class != dane_uczace$class)
+# testowy
+pred_boost_test <- predict(model_boosting, newdata = dane_testowe)
+err_boost_test <- mean(pred_boost_test$class != dane_testowe$class)
+```
+Błąd na zbiorze testowym wynosi `r err_boost_test`, a na zbiorze uczącym `r err_boost_ucz`.
+Wizualizacja ważności zmiennych objaśniających znajduje się na rysunku \@ref(fig:boosting-wykres).
+```{r boosting-wykres, fig.cap="Ważność zmien objaśniających dla metody boosting", echo=FALSE, fig.width=5, fig.height=4}
+barplot(model_boosting$importance, col = "darkviolet", las = 2,
+main = "Ważność zmiennych objaśniających")
+```
+Wykres wskazuje, że największy wpływ na model ma zmienna V7, która osiągnęła zdecydowanie najwyższą wartość. Istotne znaczenie mają również zmienne V13 i V10, natomiast pozostałe zmienne wnoszą niewielki lub znikomy wkład w proces predykcji. Model opiera swoje decyzje głównie na kilku najważniejszych zmiennych, a wpływ większości pozostałych cech jest niewielki.
+
+### Random forest
+
+```{r random-forest}
+#model
+p <- ncol(dane_uczace) - 1
+model_rf <- randomForest(class ~ ., data = dane_uczace, ntree = 100,
+mtry = sqrt(p), importance = TRUE)
+#uczący
+pred_rf_ucz <- predict(model_rf, newdata = dane_uczace, type = "class")
+err_rf_ucz <- mean(pred_rf_ucz != dane_uczace$class)
+#testowy
+pred_rf_test <- predict(model_rf, newdata = dane_testowe, type = "class")
+err_rf_test <- mean(pred_rf_test != dane_testowe$class)
+```
+Wykres zmiany błędu klasyfikacji w zależności od liczby drzew znajduje się na rysunku \@ref(fig:random-forest-wykres1)
+```{r random-forest-wykres1, fig.cap="Zmiana błędu klasyfikacji w zależności od liczby drzew", echo=FALSE, fig.width=5, fig.height=4}
+plot(model_rf, main = "Random forest: wykres błędu klasyfikacji", cex.main=0.8, legend=TRUE)
+```
+Powyższy wykres pokazuje, że wraz ze wzrostem liczby drzew w lesie losowym błąd klasyfikacji szybko maleje i po około 40–50 drzewach stabilizuje się na niskim poziomie. Oznacza to, że dalsze zwiększanie liczby drzew nie przynosi już istotnej poprawy jakości modelu.\newline
+Wykres ważności cech dla metody lasów losowych znajduje się na rysunku \@ref(fig:random-forest-wykres2).
+```{r random-forest-wykres2, fig.cap="Random forest: wykres ważności cech dla metody lasów losowych", echo=FALSE, fig.width=5, fig.height=4}
+varImpPlot(model_rf, main = "Random forest: Wykres ważności cech")
+```
+Wykres wskazuje, że największy wpływ na klasyfikację mają zmienne V7, V13 oraz V10, które uzyskały najwyższe wartości zarówno miary MeanDecreaseAccuracy, jak i MeanDecreaseGini. Z kolei zmienne V8, V9, V4 i V3 mają najmniejsze znaczenie dla działania modelu. Decyzje modelu Random Forest są w największym stopniu oparte na kilku kluczowych zmiennych, podczas gdy pozostałe cechy mają niewielki wpływ na wynik klasyfikacji.
+
+### Porównanie dokładnosci klasyfikacjami między wybranymi metodami konstrukcji klasyfikatorów złożonych
+
+Porównanie dokładnosci klasyfikacjami między wybranymi metodami konstrukcji klasyfikatorów złożonych znajduje się w tabeli \ref{tab:wyniki} oraz na wykresie \ref{wykres-porownanie-bledy}.
+
+```{r tabela-wynikow, echo=FALSE, results='asis'}
+tabela_wynikow <- data.frame(
+Model = c("Pojedyncze Drzewo", "Bagging", "Boosting", "Random Forest"),
+Blad_Uczenia = c(err_drzewo_ucz, err_bag_ucz, err_boost_ucz, err_rf_ucz),
+Blad_Testowy = c(err_drzewo_test, err_bag_test, err_boost_test, err_rf_test))
+xtab_wyniki<-xtable(tabela_wynikow, label="tab:wyniki", caption="Tabela błędów dla poszczególnych metod klasyfikatorów złożonych")
+print(xtab_wyniki, table.placement="H", comment = FALSE)
+```
+```{r wykres-porownanie-bledy, fig.cap="Wykres porównawczy błędów dla poszczególnych metod klasyfikatorów złożonych", echo=FALSE, fig.width=5, fig.height=4}
+macierz_wykresu <- as.matrix(tabela_wynikow[, c("Blad_Uczenia", "Blad_Testowy")])
+rownames(macierz_wykresu) <- tabela_wynikow$Model
+barplot(t(macierz_wykresu), beside = TRUE,
+col = c("pink", "darkblue"),
+main = "Porównanie błędów: Uczenie vs Testowanie",
+ylab = "Stopa błędu (Error Rate)",
+legend.text = c("Błąd Uczenia", "Błąd Testowy"),
+args.legend = list(x = "topright", bty="n", cex=0.8), las=2)
+grid(nx = NA, ny = NULL)
+```
+
+\textbf{Wnioski}: Pojedyncze drzewo decyzyjne okazało się najsłabszym modelem w zestawieniu, generując błąd na poziomie 2% dla zbioru uczącego i 6% dla zbioru testowego. Zastosowanie algorytmów zespołowych pozwoliło na zredukowanie błędu testowego w większości przypadków do wartości absolutnego zera. Dla wszystkich trzech metod zespołowych (Bagging, Boosting, Random Forest) błąd na zbiorze uczącym spadł do 0.00. Oznacza to, że zagregowane struktury wielu drzew były w stanie perfekcyjnie odtworzyć i zapamiętać reguły podziału klas wewnątrz próby treningowej. arówno algorytm Bagging, jak i Random Forest osiągnęły błąd testowy równy 0.00. Świadczy to o tym, że dla zbioru wine technika uśredniania prognoz z wielu niezależnych drzew (oraz dodatkowa losowość cech w Random Forest) pozwoliła całkowicie wyeliminować błąd generalizacji i stworzyć idealną granicę podziału. Choć Boosting zredukował błąd uczenia do zera, jego błąd na zbiorze testowym utrzymał się na poziomie 6%.
+
+## Podpunkt (b): Metoda wektorów nośnych (SVM)
+<!-- 
+- Wykorzystując algorytm SVM, zbuduj klasyfikatory dla różnych funkcji jądrowych 
+  (np.jądro liniowe, wielomianowe i radialne) i porównaj ich skuteczność. 
+  Czy i w jakim stopniu wybór funkcji jądrowej oraz wybór parametru kosztu C 
+  wpływa na dokładność metody SVM?
+  
+– Dla jądra radialnego postaraj się „dostroić” jednocześnie parametry γ i C. 
+  Porównaj dokładność klasyfikacji dla modelu z optymalnie wybranymi parametrami
+  oraz modelu skonstruowanego dla domyślnych parametrów. 
+  Czy optymalizacja parametrów pozwoliła na poprawę skuteczności skonstruowanego
+  klasyfikatora?
+-->
+### Jądro liniowe
+```{r svm-liniowy}
+zmienne_tlo <- lapply(dane_uczace[, c(4:14)], mean)
+svm.lin.C0.1 <- svm(class ~ ., data=dane_uczace, kernel="linear", cost=.1)
+svm.lin.C1   <- svm(class ~ ., data=dane_uczace, kernel="linear", cost=1)
+svm.lin.C10  <- svm(class ~ . , data=dane_uczace, kernel="linear", cost=10)
+kol <- function(n) c("violet", "lightblue", "lightgreen")[1:n]
+```
+Wykorzystując algorytm SVM, zbuduj klasyfikatory dla różnych funkcji jądrowych (np.
+jądro liniowe, wielomianowe i radialne) i porównaj ich skuteczność
+Wykresy dla funkcji liniowych dla C=0.1, 1 oraz 10 znajdują się odpowiednio na rysunkach \@ref(wykres-c0.1), \@ref(wykres-c1) oraz \@ref(wykres-c10).
+```{r wykres-c0.1, fig.cap="Granica decyzyjna modelu SVM (liniowe jądro, C = 0.1)", echo=FALSE, fig.width=4, fig.height=4}
+plot(svm.lin.C0.1, data = dane_uczace, V2 ~ V1, main = "Linear, C=0.1", slice = zmienne_tlo, color.palette = kol, cex.main=0.8)
+```
+```{r wykres-c1, fig.cap="Granica decyzyjna modelu SVM (liniowe jądro, C = 1)", echo=FALSE, fig.width=4, fig.height=4}
+plot(svm.lin.C1,   data = dane_uczace, V2 ~ V1, main = "Linear, C=1", color.palette=kol, slice = zmienne_tlo, cex.main=0.8)
+```
+```{r wykres-c10, fig.cap="Granica decyzyjna modelu SVM (liniowe jądro, C = 10)", echo=FALSE, fig.width=4, fig.height=4}
+plot(svm.lin.C10,  data = dane_uczace, V2 ~ V1, main = "Linear, C=10", color.palette=kol, slice = zmienne_tlo, cex.main=0.8)
+```
+
+### Jądro wielomianowe
+
+```{r svam-poly, echo=FALSE}
+svm.poly2_wine  <- svm(class ~ ., data=dane_uczace, kernel="polynomial", degree = 2, cex.main=0.8)
+svm.poly4_wine  <- svm(class ~ ., data=dane_uczace, kernel="polynomial", degree = 4, cex.main=0.8)
+svm.poly7_wine  <- svm(class ~ ., data=dane_uczace, kernel="polynomial", degree = 7, cex.main=0.8)
+```
+Wykresy dla funkcji wielomianowych dla stopni wielomianów 2, 4 i 7 znajdują się odpowiednio na rysunkach \@ref(svm-poly-2), \@ref(wykres-poly-4) oraz \@ref(wykres-poly-7).
+```{r svm-poly-2, fig.cap="Granica decyzyjna wielomianowego klasyfikatora SVM dla d=2", echo=FALSE, fig.width=4, fig.height=4}
+plot(svm.poly2_wine,  data=dane_uczace, V2 ~ V1, main="Polynomial d=2", color.palette=kol, slice = zmienne_tlo, cex.main=0.8)
+```
+```{r svm-poly-4, fig.cap="Granica decyzyjna wielomianowego klasyfikatora SVM dla d=4",echo=FALSE, fig.width=4, fig.height=4}
+plot(svm.poly4_wine,  data=dane_uczace, V2 ~ V1, main="Polynomial d=4", slice = zmienne_tlo, color.palette=kol, cex.main=0.8)
+```
+
+```{r svm-poly7, fig.cap="Granica decyzyjna wielomianowego klasyfikatora SVM dla d=7",echo=FALSE, fig.width=4, fig.height=4}
+plot(svm.poly7_wine, data=dane_uczace, V2 ~ V1, main="Polynomial d=7", slice = zmienne_tlo, color.palette=kol, cex.main=0.8)
+```
+
+### Jądro radialne
+
+```{r svm-radial}
+svm.radial_wine <- svm(class~., data=dane_uczace, kernel="radial")
+```
+Wykres dla funkcji radialnych znajduje się na rysunku \@ref(svm-radial-wykres).
+```{r svm-radial-wykres, echo=FALSE, fig.cap="Granica decyzyjna wielomianowego klasyfikatora SVM", fig.width=4, fig.height=4}
+plot(svm.radial_wine, data=dane_uczace, V2 ~ V1, main="Radial", slice = zmienne_tlo, color.palette=kol, cex.main=0.8)
+```
+### Dostrajanie jądra radialnego
+
+```{r dostrajanie-radial}
+
+C.range <- 2^((-4):4)
+gamma.range <- 2^((-8):4)
+radial.tune_wine <- tune(svm, class ~ ., data = dane_uczace, kernel="radial",
+                         ranges=list(cost=C.range, gamma=gamma.range))
+svm.radial.tuned_w <- radial.tune_wine$best.model
+C.best_w     <- radial.tune_wine$best.parameters$cost
+gamma.best_w <- radial.tune_wine$best.parameters$gamma
+```
+```{r svm-bledy, echo=FALSE}
+pred.svm.lin.C0.1_w     <- predict(svm.lin.C0.1,       newdata = dane_testowe)
+pred.svm.lin.C1_w       <- predict(svm.lin.C1,         newdata = dane_testowe)
+pred.svm.lin.C10_w      <- predict(svm.lin.C10,        newdata = dane_testowe)
+pred.svm.poly2_w        <- predict(svm.poly2_wine,     newdata = dane_testowe)
+pred.svm.poly4_w        <- predict(svm.poly4_wine,     newdata = dane_testowe)
+pred.svm.poly7_w        <- predict(svm.poly7_wine,     newdata = dane_testowe)
+pred.svm.radial_w       <- predict(svm.radial_wine,    newdata = dane_testowe)
+pred.svm.radial.tuned_w <- predict(svm.radial.tuned_w, newdata = dane_testowe)
+
+acc.svm.lin.C0.1_w     <- mean(pred.svm.lin.C0.1_w == dane_testowe$class)
+acc.svm.lin.C1_w       <- mean(pred.svm.lin.C1_w   == dane_testowe$class)
+acc.svm.lin.C10_w      <- mean(pred.svm.lin.C10_w  == dane_testowe$class)
+acc.svm.poly2_w        <- mean(pred.svm.poly2_w    == dane_testowe$class)
+acc.svm.poly4_w        <- mean(pred.svm.poly4_w    == dane_testowe$class)
+acc.svm.poly7_w        <- mean(pred.svm.poly7_w    == dane_testowe$class)
+acc.svm.radial_w       <- mean(pred.svm.radial_w   == dane_testowe$class)
+acc.svm.radial.tuned_w <- mean(pred.svm.radial.tuned_w == dane_testowe$class)
+```
+Wykres pokazujący wpływ parametrów na błąd znajduje się na rysunku \@ref(wykres_wplyw)
+
+```{r wykres-wplyw, echo=FALSE, fig.width=4, fig.height=4}
+plot(radial.tune_wine, transform.x=log, transform.y=log, color.palette = topo.colors, main="Wpływ parametrów na błąd", cex.main=0.8)
+```
+
+
+
+## Podpunkt (c): Porównanie skuteczności metod
+<!--
+- Porównując wyniki uzyskane w podpunktach a) i b), postaraj się rozstrzygnąć, 
+  która z rozważanych metod wykazała najlepszą skuteczność.
+-->
+Porównanie skuteczności metod znajduje się w tabeli \ref{tab:wyniki-svm-wszystkie} oraz na rysunku \@ref(porownanie-skutecznosci).
+
+```{r tabela-wyniki, echo=FALSE, results='asis'}
+wyniki_svm_wine <- data.frame(
+  Typ_Jadra = c(
+    "Liniowe (C=0.1)", "Liniowe (C=1)", "Liniowe (C=10)", 
+    "Wielomianowe (d=2)", "Wielomianowe (d=4)", "Wielomianowe (d=7)", 
+    "Radialne (Domyślne)", "Radialne (Zoptymalizowane)"
+  ),
+  Parametry = c(
+    "C = 0.1", "C = 1", "C = 10", 
+    "d = 2, C = 1", "d = 4, C = 1", "d = 7, C = 1", 
+    "C = 1, gamma = domyślna", paste("C =", C.best_w, ", gamma =", gamma.best_w)
+  ),
+  Dokladnosc = round(c(
+    acc.svm.lin.C0.1_w, acc.svm.lin.C1_w, acc.svm.lin.C10_w, 
+    acc.svm.poly2_w, acc.svm.poly4_w, acc.svm.poly7_w, 
+    acc.svm.radial_w, acc.svm.radial.tuned_w
+  ), 4)
+)
+print(xtable(wyniki_svm_wine, 
+             caption="Zestawienie dokładności klasyfikacji metodą SVM na zbiorze testowym", 
+             label="tab:wyniki_svm_wszystkie"), 
+      include.rownames=FALSE, 
+      comment=FALSE,
+      table.placement="H")
+```
+```{r porownanie-skutecznosci, fig.width=7, fig.height=5, echo=FALSE}
+wyniki <- c(
+  "Linear (C=0.1)" = acc.svm.lin.C0.1_w,
+  "Linear (C=1)" = acc.svm.lin.C1_w,
+  "Linear (C=10)" = acc.svm.lin.C10_w,
+  "Polynomial (d=2)" = acc.svm.poly2_w,
+  "Polynomial (d=4)" = acc.svm.poly4_w,
+  "Polynomial (d=7)" = acc.svm.poly7_w,
+  "Radial (Domyślny)" = acc.svm.radial_w,
+  "Radial (Zoptymalizowany)" = acc.svm.radial.tuned_w
+)
+
+bp <- barplot(wyniki, 
+              main = "Porównanie dokładności modeli SVM", 
+              col = c("lightblue", "skyblue", "deepskyblue", 
+                      "lightgreen", "mediumseagreen", "darkgreen", 
+                      "violet", "magenta"),
+              ylim = c(0, 1.1),
+              las = 2,
+              cex.names = 0.7)
+
+text(bp, wyniki, labels = round(wyniki, 4), pos = 3, cex = 0.8)
+```
+
+
+Wnioski: Na podstawie uzyskanych wyników można jednoznacznie stwierdzić, że wybór funkcji jądrowej ma duży wpływ na dokładność klasyfikacji. Najlepsze rezultaty osiągnięto dla jądra liniowego oraz radialnego – obie te metody pozwoliły na bezbłędną klasyfikację zbioru testowego (dokładność 1.00). \newline
+Jądro wielomianowe okazało się najmniej stabilne. Wraz ze wzrostem stopnia wielomianu dokładność modelu drastycznie spadała (od 0.96 dla d=2 aż do 0.65 dla d=7). \newline
+Parametr kosztu C również wpłynął na wyniki, co widać na przykładzie jądra liniowego. Model z najmniejszym kosztem C=0.1 osiągnął idealną dokładność (1.00). Zwiększenie parametru do C=1 oraz C=10 spowodowało delikatny spadek dokładności do 0.98. \newline
+W przypadku jądra radialnego sprawdzono model bazowy ($\gamma$ i C=1) oraz model po zoptymalizowaniu parametrów drogą strojenia (C=2, $\gamma=0.0078125$). Oba modele osiągnęły maksymalną możliwą dokładność wynoszącą 1.00. Proces optymalizacji nie przyniósł widocznej poprawy skuteczności klasyfikatora, ponieważ już domyślne ustawienia jądra radialnego były w stanie perfekcyjnie odseparować klasy w zbiorze testowym. \newline
+Zestawiając wszystkie wyniki (podpunkt a i b), można zauważyć, że obie rodziny algorytmów radzą sobie ze zbiorem Wine doskonale. Zarówno metody złożone (Bagging, Random Forest), jak i odpowiednio dobrane modele SVM (jądro liniowe z $C=0.1$ lub jądro radialne) całkowicie wyeliminowały błąd testowy.
+
+
+
+
+
+
+
+
+
+# Zadanie 2: Analiza skupień – algorytmy grupujące i hierarchiczne.
+    
+## Podpunkt (a): Wybór i przygotowanie danych.
+<!--
+– Do analizy wybieramy jeden ze zbiorów wymienionych w zad.2/lista 3. 
+  Uwaga: Można wybrać ten sam albo inny zbiór niż w przypadku porównywania 
+  metod klasyfikacji.
+
+– Aby ułatwić wizualizację wyników, w przypadku „większych” danych losujemy 
+  podzbiór   zawierający 200 rekordów (wierszy).
+  
+– Przed zastosowaniem metod analizy skupień usuwamy zmienną grupującą 
+  zawierającą etykietki klas (grup). Zmienna ta powinna być jednak później 
+  wykorzystana do oceny jakości grupowania (→ zewnętrzne wskaźniki walidacyjne).
+  
+– Postaraj się rozstrzygnąć, czy konieczne będzie zastosowanie standaryzacji 
+  przed wyznaczeniem macierzy odległości/odmienności.
+-->
+
+Do zadania będzie użyty ponownie zbiór Wine z biblioteki HDclassif. \newline
+
+Liczba rekordów wynosi `nrow(dane)`, więc nie ma potrzeby wybierania podzbioru.
+
+```{r etykiety}
+#etykiety klas
+dane<-wine
+etykiety <- as.factor(dane$class)
+```
+
+
+
+Tabela wariancji dla wszystkich cech znajduje się w tabeli \ref{tab:tab7}.
+```{r wariancje, echo=FALSE, results='asis'}
+wariancje<-apply(dane, 2, var)
+wariancjedf<-data.frame( Wariancja=wariancje)
+xtab_wariancje<-xtable(wariancjedf, caption="Wariancje zmiennych dla zbioru wine", label="tab:tab7")
+print(xtab_wariancje, table.placement = "H", comment = FALSE)
+```
+Na podstawie uzyskanych wyników można jednoznacznie stwierdzić, że występują istotne różnice w zmienności (wariancji) poszczególnych cech, dlatego konieczne ejst przeprowadzenie standaryzacji.
+
+```{r standaryzacja}
+#standaryzacja
+dane<-dane[,-1]
+dane_std<-scale(dane)
+```
+
+
+## Podpunkt (b): Wizualizacja wyników grupowania.
+<!--
+Przyjmując liczbę skupień K równą rzeczywistej liczbie klas:
+
+– Zilustruj otrzymane wyniki (podział na skupienia) na wykresach rozrzutu, zaznaczając (np.
+  różnymi kolorami) przynależność do poszczególnych skupisk. Dodatkowo, uzupełnij wykresy
+  o informacje nt. rzeczywistej przynależności obiektów do grup/klas (np. różne kolory mogą
+  oznaczać różne skupienia, a różne symbole – przynależność do klas).
+  
+    ∗ Wskazówka 1: Aby przedstawić dane na dwuwymiarowym wykresie rozproszenia, 
+                   można wykorzystać odpowiednią metodę redukcji wymiaru 
+                   (np. PCA lub MDS).
+
+    ∗ Wskazówka 2: W przypadku algorytmu hierarchicznego, aby otrzymać partycję 
+                   dla ustalonej liczby skupień K można wykorzystać funkcję 
+                   cutree().
+                   
+– W przypadku metody hierarchicznej porównaj dendrogramy otrzymane dla 
+  różnych metod łączenia skupień (ang. linkage methods) 
+  
+  Dla chętnych: można zastosować także odpowiednie kolorowanie liści 
+  dendrogramów, zgodnie z rzeczywistą przynależnością obiektów do klas.
+  
+– Co można powiedzieć o podstawowych własnościach otrzymanych skupień 
+  (np. jednorodność/zwartość, separacja itp.)?
+  
+– Czy i w jakim stopniu otrzymany podział na klastry zgadza się z rzeczywistą 
+  przynależnością obiektów do klas?
+-->
+
+### Macierz niepodobieństwa
+
+```{r macierz niepodobieństwa}
+#macierz niepodobieństwa
+library(cluster)
+library(factoextra)
+wine.nmatrix <- daisy(dane_std)
+pca_wine <- prcomp(dane_std)
+dane_pca <- pca_wine$x[, 1:2]
+nmatrix <- as.matrix(wine.nmatrix)
+```
+Macierz odmienności przed i po uporządkowaniu znajduje się kolejno na rysunku \@ref(porzadkowanie-przed) oraz \@ref(porzadkowanie-przed)
+```{r porzadkowanie-przed, echo=FALSE, fig.width=4, fig.height=4}
+# Bez uporządkowania
+fviz_dist(wine.nmatrix, order = FALSE) + 
+  ggtitle("Macierz odmienności Wine - bez uporządkowania")
+```
+```{r porzadkowanie-po, echo=FALSE, fig.width=4, fig.height=4}
+# Po uporządkowaniu (lepiej widać potencjalne klastry)
+fviz_dist(wine.nmatrix, order = TRUE) + 
+  ggtitle("Macierz odmienności Wine - po uporządkowaniu")
+```
+Można zauważyć wysokie podobieństwo obu wizualizacji macierzy odmienności. Prawdopodobnie wynika to z faktu, że oryginalny zbiór danych Wine jest już domyślnie uporządkowany według przynależności obserwacji do poszczególnych klas. W rezultacie, nawet na wykresie bez wymuszonego porządkowania, na przekątnej układają się wyraźne, spójne bloki obrazujące silne podobieństwo sąsiadujących ze sobą próbek.
+
+### PAM i AGNES
+
+```{r pam}
+#pam
+pam <- pam(x = nmatrix, diss = TRUE, k = 3)
+```
+```{r agnes}
+#agnes
+agnes_ward     <- agnes(dane_std, method = "ward")
+agnes_complete <- agnes(dane_std, method = "complete")
+agnes_single   <- agnes(dane_std, method = "single")
+agnes_ward_k3 <- cutree(agnes_ward, k = 3)
+```
+Wizualizacja PAM znajduję się na rysunku \@ref(pam-wizualizacja).
+```{r pam-wizualizacja, fig.cap="Wyniki grupowania metodą PAM dla K=3",echo=FALSE, fig.width=4, fig.height=4, fig.cap="Wizualizacja pam"}
+plot(pam)
+```
+Wykres dla algorytmu PAM wykazuje, że podział na 3 klastry charakteryzuje się stosunkowo słabą strukturą grupowania, co potwierdza Average silhouette width wynoszący 0.27. Spośród wyodrębnionych grup najbardziej spójny i najlepiej odseparowany jest klaster trzeci (średnia wartość 0.34), natomiast klastry pierwszy i drugi (osiągające odpowiednio 0.25 i 0.22) są słabiej zdefiniowane. 
+
+
+```{r porownanie-pam-agnes, echo=FALSE, fig.cap="Porównanie wyników grupowania PAM i AGNES w przestrzeni PCA"}
+par(mfrow=c(1,2), mar=c(4,4,4,1))
+
+plot(dane_pca[,1], dane_pca[,2], 
+     col = pam$clustering + 1,        
+     pch = as.numeric(etykiety),
+     xlab = "PC1", ylab = "PC2", 
+     main = "Grupowanie PAM na bazie PCA", cex.main=0.8)
+legend("topright", legend = levels(etykiety), 
+       pch = 1:3, title = "Rzeczywista Klasa", cex=0.8)
+
+plot(dane_pca[,1], dane_pca[,2], 
+     col = agnes_ward_k3 + 1,         
+     pch = as.numeric(etykiety),
+     xlab = "PC1", ylab = "PC2", 
+     main = "Grupowanie AGNES", cex.main=0.8)
+legend("topright", legend = levels(etykiety), 
+       pch = 1:3, title = "Rzeczywista Klasa", cex=0.8)
+```
+Nie widać istotnych różnic na powyższych wykresach. \newline
+Dendogramy dla metod Warda, Complete Linkage oraz Single Linkage znajdują się kolejno na rysunkach \@ref(dendogram1), \@ref(dendogram2), \@ref(dendogram3).
+```{r dendrogram1, fig.width=4, fig.height=4, fig.cap="Dendogramy Agnes metodą Warda", echo=FALSE}
+plot(agnes_ward, which.plots = 2, main = "AGNES: Metoda Warda", cex=0.5)
+```
+```{r dendrogram2, fig.width=4, fig.height=4, fig.cap="Dendogramy Agnes metodą Complete Linkage", echo=FALSE}
+plot(agnes_complete, which.plots = 2, main = "AGNES: Complete Linkage", cex=0.5)
+```
+```{r dendrogram3, fig.width=4, fig.height=4, fig.cap="Dendogramy Agnes metodą Single Linkage", echo=FALSE}
+plot(agnes_single, which.plots = 2, main = "AGNES: Single Linkage", cex=0.5)
+```
+Zestawienia wyników grupowania algorytmem PAM oraz AGNES z rzeczywistą przynależnością do klas znajduje sie odpowiedni w tabelach \ref{tab:pam} i \ref{tab:agnes}.
+```{r tabele_pam, echo=FALSE, results='asis', fig.caption="Zestawienie wyników grupowania algorytmem PAM z rzeczywistą przynależnością do klas"}
+tabela_pam<-table(PAM_Skupienie = pam$clustering, Rzeczywista_Klasa = etykiety)
+xtabela_pam<-xtable(tabela_pam, label="tab:pam", caption="PAM: zestawienie wyników")
+print(xtabela_pam, table_placement="H", comment=FALSE)
+```
+```{r tabele-agnes, echo=FALSE,results='asis', fig.caption="Zestawienie wyników grupowania algorytmem AGNES z rzeczywistą przynależnością do klas"}
+tabela_agnes<-table(AGNES_Skupienie = agnes_ward_k3, Rzeczywista_Klasa = etykiety)
+xtabela_agnes<-xtable(tabela_agnes, label="tab:agnes", caption="AGNES:porównanie wyników")
+print(xtabela_agnes, table_placement="H", comment=FALSE)
+```
+Wizualizacja na wykresach rozrzutu PCA potwierdza wyraźny podział zbioru na trzy stosunkowo zwarte grupy, gdzie pomyłki algorytmów koncentrują się wyłącznie na granicach zacierających się granic klastrów. Wśród analizowanych metod hierarchicznych zdecydowanie najlepiej sprawdziła się metoda Warda (współczynnik aglomeracji 0.94), tworząc zbalansowane i spójne gałęzie, w przeciwieństwie do metody Single Linkage. Oba algorytmy (PAM i AGNES) ze 100% skutecznością odseparowały od siebie skrajne klasy win (1 i 3). W powyższych tablach można zauważyć, że wszystkie nieliczne błędy klasyfikacyjne dotyczyły wyłącznie klasy 2. Najlepszy okazał się algorytm AGNES (metoda Warda), który z wynikiem zaledwie 13 pomyłek nieznacznie pokonał metodę PAM.
+
+
+
+## Podpunkt (c): Ocena jakości grupowania. Wybór optymalnej liczby skupień i porównanie metod.
+<!--
+Dla ustalonego zakresu liczby skupień (K ∈ {2, 3, . . . , K.max}) wykonaj 
+poniższe kroki:
+
+– wskaźniki wewnętrzne: Wykorzystaj średnią wartość indeksu silhouette 
+  do porównania wyników otrzymanych dla różnych algorytmów analizy skupień 
+  (np. algorytmy PAM i AGNES) oraz różnej liczby skupień K.
+  
+– wskaźniki zewnętrzne: Wykorzystaj wybraną miarę zgodności dwóch partycji 
+  (np. funkcja matchClasses(){e1071}) do porównania wyników grupowania 
+  z rzeczywistą przynależnością do klas.
+  
+5a podstawie otrzymanych wyników spróbuj rozstrzygnąć, który algorytm lepiej 
+poradził sobie z grupowaniem danych oraz jaka liczba klastrów jest optymalna.
+-->
+
+### Wskaźniki wewnętrzne i stabilności
+
+```{r wskazniki-wewnetrzne}
+#wskaźniki wewnętrzne
+metody <- c("hierarchical", "pam")
+K.zakres <- 2:6
+internal.validation <- clValid(dane_std, nClust = K.zakres, clMethods = metody, validation = "internal")
+```
+Metoda hierarchiczna sprawdza się najlepiej dla podziału na 2 skupienia – osiąga tam najniższą wartość wskaźnika Connectivity (2.93) oraz najwyższą wartość indeksu Dunna (0.37). \newline
+Algorytm PAM sugeruje natomiast podział na 3 skupienia, dla którego wskaźnik Silhouette osiąga wartość maksymalną w tym zestawieniu (0.27).
+
+```{r wskazniki-wew-tab, echo=FALSE, results='hide'}
+# tabela_wewnetrzne <- xtable(optimalScores(internal.validation), 
+#                             caption = "Optymalne wartości wskaźników wewnętrznych", 
+#                             label = "tab:wewnetrzne")
+# print(tabela_wewnetrzne, table.placement = "H", comment = FALSE)
+```
+
+```{r summary-stability-validation, echo=FALSE}
+summary(internal.validation)
+```
+Connectivity: Zdecydowanie najlepsza jest metoda hierarchiczna dla 2 skupień. Osiąga ona najniższą wartość 2.9290. Algorytm PAM w tej samej kategorii radzi sobie znacznie gorzej, jej najniższa wartość to wartości aż 34.7790. \newline
+
+Dunn: Również dominuje metoda hierarchiczna przy podziale na 2 klastry, osiągając maksymalny wynik 0.3711. Algorytm PAM swoje maksimum dla tego wskaźnika osiąga przy 3 skupieniach, ale z gorszym wynikiem (0.2035). \newline
+
+Silhouette: Najlepszy PAM przy podziale na 3 skupienia,  najwyższą wartość to 0.2676. Wynik metody hierarchicznej dla 2 klastrów jest tylko trochę słabszy (0.2591). \newline
+
+Wykresy wskaźników wewnętrznych w zależności od liczby skupień znajdują sie na rysnuku \@ref(fig:w-wewnetrzne-wykres).
+```{r w-wewnetrzne-wykres, echo=FALSE, fig.cap="Wykresy wskaźników wewnętrznych w zależności od liczby skupień"}
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+plot(internal.validation, legend = FALSE, lwd = 2)
+plot.new()
+legend("center", clusterMethods(internal.validation), col = 1:2, lty = 1:2, pch = paste(1:2), cex = 1.2, title = "Metody")
+```
+Wykresy wskaźników wewnętrznych potwierdzają wyraźną przewagę metody hierarchicznej nad algorytmem PAM w kontekście wskaźnika Connectivity oraz Dunn w całym badanym przedziale od 2 do 6 skupień. W przypadku wskaźnika Silhouette, algorytm PAM osiąga wyraźne maksimum dla K=3, po czym jego jakość gwałtownie spada. Dla metody hierarchicznej indeks Silhouette przyjmuje najwyższą wartość dla K=2, ale po chwilowym spadku dla K=3 i 4, ponownie rośnie dla K=5. Biorąc pod uwagę wszystkie trzy miary, podział na 2 skupienia metodą hierarchiczną wydaje się najbardziej uzasadniony.
+
+
+```{r stabilnosc}
+#stabilność
+stability.validation <- clValid(dane_std, nClust = K.zakres, clMethods = metody,
+                                validation = "stability")
+```
+```{r stablinosc-tabela, echo=FALSE, results='hide'}
+# tabela_stabilnosc <- xtable(optimalScores(stability.validation), 
+#                               caption = "Optymalne wartości wskaźników stabilności", 
+#                               label = "tab:stabilnosc")
+# print(tabela_stabilnosc, table.placement = "H", comment = FALSE)
+```
+
+Metoda hierarchiczna (K=2): Optymalizuje wskaźniki APN (0.01, 2 klastry) oraz ADM (0.06, 2 klastry). Oznacza to, że przy podziale na dwa klastry, metoda ta zachowuje najwyższą stabilność strukturalną i najrzadziej błędnie przypisuje obiekty po zaburzeniu danych. Algorytm PAM (K=6): Zapewnia najlepsze wyniki dla wskaźników AD (3.45, 6 klastrów) oraz FOM (0.76, 6 klastrów).
+
+```{r summary-stability, echo=FALSE}
+summary(stability.validation)
+```
+Wskaźnik APN: Zdecydowanie najlepszy wynik osiągnęła metoda hierarchiczna przy podziale na 2 skupienia (0.0060). Dla porównania, algorytm PAM wykazał się w tej kategorii znacznie wyższą wrażliwością na zmiany (wynik 0.0907 dla K=2). \newline
+Wskaźnik ADM: Podobnie jak w przypadku APN, optymalnym rozwiązaniem okazała się metoda hierarchiczna dla 2 skupień (0.0567). \newline
+Wskaźnik AD: Najniższą wartość przypisano algorytmowi PAM przy podziale na 6 skupień (3.4452). Należy jednak zauważyć, że wartości wskaźnika AD naturalnie maleją wraz ze wzrostem liczby klastrów (więcej mniejszych grup generuje mniejsze dystanse wewnętrzne), co tłumaczy wskazanie na najwyższą badaną wartość K. \newline
+Wskaźnik FOM: Najlepszy rezultat osiągnął algorytm PAM przy podziale na 6 klastrów (0.7626). Mechanizm spadku tej wartości jest tu analogiczny do wskaźnika AD – zwiększanie parametru K systematycznie obniża wariancję wewnątrz klastrów, co mechanicznie faworyzuje bardziej rozdrobnione podziały.
+
+Wykres stabilności znajduje się na rysunku \@ref(fig:stabilnosc-wykres)
+```{r stabilnosc-wykres, echo=FALSE, results='asis', fig.cap="Wykres stabilności"}
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+plot(stability.validation, measure = c("APN", "AD", "ADM"), legend = FALSE, lwd = 2)
+plot.new()
+legend("center", clusterMethods(stability.validation), col = 1:2, lty = 1:2, pch = paste(1:2), cex = 1.2, title = "Metody")
+```
+Według wskaźnika APN metoda hierarchiczna jest znacznie bardziej stabilna (wskaźnik APN utrzymuje się na bardzo niskim poziomie w całym zakresie, w przeciwieństwie do rosnących wartości dla PAM). Wskaźnik AD (Average Distance) naturalnie maleje wraz ze wzrostem liczby skupień, jednak mniejsza liczba klastrów jest z reguły bardziej pożądana interpretacyjnie. Wskaźnik ADM potwierdza, że dla metody hierarchicznej optymalnym i najstabilniejszym wyborem jest K=2. Stabilność ta drastycznie spada dla K=5.
+
+### Wskaźniki zewnętrzne
+
+
+```{r walidacja-obliczenia, echo=FALSE}
+pam.zgodnosc <- numeric(length(K.zakres))
+agnes.zgodnosc <- numeric(length(K.zakres))
+agnes_drzewo <- agnes(dane_std, method = "ward")
+
+for (i in seq_along(K.zakres)) {
+  K <- K.zakres[i]
+  pam.k <- pam(dane_std, k = K)$clustering
+  agnes.k <- cutree(agnes_drzewo, k = K)
+  
+  pam.zgodnosc[i] <- compareMatchedClasses(pam.k, etykiety)$diag
+  agnes.zgodnosc[i] <- compareMatchedClasses(agnes.k, etykiety)$diag
+}
+
+tabela_zewn_dane <- data.frame(
+  K = K.zakres,
+  PAM = sprintf("%.2f %%", pam.zgodnosc * 100),
+  AGNES_Ward = sprintf("%.2f %%", agnes.zgodnosc * 100)
+)
+```
+
+Porównanie zgodnosci zewnętrznej dla algorytmów PAM i AGNES znajduje sie w tabeli \ref{tab:zgodnosc-zewn-tab}
+```{r tabela-zew, results='asis', echo=FALSE}
+tabela_zewn <- xtable(tabela_zewn_dane, 
+                      caption = "Porównanie zgodności zewnętrznej (procent poprawnego dopasowania klas) dla algorytmów PAM i AGNES", 
+                      label = "tab:zgodnosc-zewn-tab")
+print(tabela_zewn, table.placement = "H", comment = FALSE, include.rownames = FALSE)
+```
+Faworytem zestawienia jest algorytm PAM przy podziale na 2 skupienia (K=2), który bezbłędnie klasyfikuje niemal wszystkie obserwacje (99.07%). Metoda AGNES dla tego samego podziału wypada słabiej (93.28%).
+
+Dla K=3 obie metody utrzymują wysoką, ponad 90-procentową zgodność, ale AGNES (92.70%) wypada nieznacznie lepiej od PAM (91.01%).
+
+Analiza kolejnych wierszy (K od 4 do 6) ukazuje drastyczny spadek trafności obu algorytmów. Dla 6 skupień skuteczność spada poniżej 50%, co oznacza, że sztuczne rozbijanie danych na więcej niż 3 klastry całkowicie rozmywa rzeczywistą strukturę klas w badanym zbiorze. \newline
+
+Wykres zgodnosci z rzeczywistymi etykietkami dla PAM i AGNES znajduje się na rysunku \@ref(fig: wykres-zgodnosci-zewn).
+
+```{r wykres-zgodnosci-zewn, echo=FALSE, fig.cap="Porównanie zgodności zewnętrznej (diag) dla PAM i AGNES"}
+plot(K.zakres, pam.zgodnosc * 100, type = "b", col = "blue", pch = 19, ylim = c(0, 100),
+     xlab = "Liczba skupień (K)", ylab = "Zgodność (%)", main = "Zgodność z rzeczywistymi klasami")
+lines(K.zakres, agnes.zgodnosc * 100, type = "b", col = "red", pch = 17, lty = 2)
+legend("bottomleft", legend = c("PAM", "AGNES (Ward)"), col = c("blue", "red"), pch = c(19, 17), lty = 1:2)
+```
+wykres jednoznacznie potwierdza, że zbiór posiada dwie (lub maksymalnie trzy) naturalne klasy, a dla podziałów na 4, 5 lub 6 skupień skutkuje drastycznym pogorszeniem jakości.
+
+\textbf{Wniosek}: Wszystkie przeprowadzone analizy zgodnie wskazują, że podział na 2 skupienia jest optymalny. Dla K=2 osiągnięto najlepsze wyniki dla miar wewnętrznych: Connectivity, Dunn oraz APN i ADM. Dla miar zewnętrznyc porównanie z rzeczywistymi etykietami ostatecznie potwierdziło ten wybór – dopasowanie dla K=2 było najwyższe , a każda próba wymuszenia większej liczby klastrówkończyła się drastycznym spadkiem trafności. \newline
+Rozstrzygnięcie, który algorytm poradził sobie lepiej, jest niejednoznaczne. Pod kątem właściwości strukturalnych i stabilności, metoda hierarchiczna jest lepsza, a z drugiej strony algorytm PAM poradził sobie lepiej porównujac zgodność zewnętrzną.\newline
+
+
+
+## Podpunkt (d): Interpretacja wyników grupowania – charakterystyki skupień.
+<!--
+– Wykorzystując wnioski z poprzedniego punktu, wyznacz podział na skupienia 
+  dla optymalnej liczby skupień K.
+
+– Analizując podstawowe charakterystyki poszczególnych cech, zbadaj czym 
+  wyróżniają się obiekty należące do danego skupienia (np. dla obiektów 
+  należących do poszczególnych skupień można wyznaczyć średnie wartości cech, 
+  porównać wykresy pudełkowe itp.).
+  
+– W przypadku metody PAM sprawdź także, które obiekty są medoidami 
+  (reprezentantami skupień) i co je wyróżnia.
+-->
+Przyjmuję, że PAM dla K=2 jest rozwiązaniem najtrafniejszym.\newline
+Wykresy pudełkowe po podziale na skupienia dla K=2 znajduje się na rysunku \@ref(fig:charakterystyka)
+```{r charakterystyka, fig.width=7, fig.height=4, echo=FALSE, fig.cap="Rozkład cech w klastrach wyznaczonych metodą PAM (K = 2)"}
+pam_optymalny <- pam(dane_std, k = 2) 
+oryginalne_df <- as.data.frame(dane)
+klastry_wektor <- as.vector(pam_optymalny$clustering)
+srednie_klastry <- aggregate(
+  oryginalne_df, 
+  by = list(Klaster = klastry_wektor), 
+  FUN = mean
+)
+print("Średnie wartości cech w klastrach:")
+print(srednie_klastry)
+cechy_numeryczne <- sapply(oryginalne_df, is.numeric)
+nazwy_cech <- colnames(oryginalne_df)[cechy_numeryczne]
+liczba_cech <- length(nazwy_cech)
+par(mfrow=c(1,2))
+if (liczba_cech > 0) {
+  for (i in seq_len(liczba_cech)) {
+    split_data <- split(oryginalne_df[[nazwy_cech[i]]], klastry_wektor)
+    
+    boxplot(split_data, 
+            main = paste("Rozkład:", nazwy_cech[i]), 
+            col = c("lightblue", "purple"),
+            xlab = "Klaster", ylab = "Wartość")
+  }
+} 
+
+oryginalne_medoidy <- oryginalne_df[pam_optymalny$id.med, ]
+oryginalne_medoidy$Klaster_Reprezentowany <- seq_len(nrow(oryginalne_medoidy))
+```
+Indeksy obserwacji będących medoidami: `r pam_optymalny$id.med` \newline
+Oryginalne wartości cech dla medoidów: `r oryginalne_medoidy` \newline
+Wizualizacja skupień w rzucie na 2 główne składowe znajduje się na rysunku \@ref(fig:wizualizacja)
+
+```{r wizualizacja, fig.cap="Wizualizacja skupień w rzucie na 2 główne składowe", fig.height=4, figwidth=4, echo=FALSE}
+library(factoextra)
+fviz_cluster(pam_optymalny, data = dane_std,
+             palette = c("lightblue", "purple"),
+             geom = "point",
+             ellipse.type = "convex",
+             ggtheme = theme_minimal(),
+             main = "Wizualizacja skupień w rzucie na 2 główne składowe (PCA)")
+```
+
+Przeprowadzona analiza wykazała, że badany zbiór danych charakteryzuje się wyraźną strukturą dwuklastrową, a obserwacje można skutecznie podzielić na dwie odrębne grupy różniące się właściwościami fizykochemicznymi. Algorytm PAM uzyskał bardzo wysoką zgodność z rzeczywistym podziałem danych, tworząc stabilne klastry reprezentowane przez wyznaczone medoidy. Wizualizacja z wykorzystaniem dwóch pierwszych składowych głównych PCA potwierdziła dobrą separację pomiędzy grupami oraz niewielkie nakładanie się obserwacji. 

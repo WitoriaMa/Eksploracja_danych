@@ -1,0 +1,1253 @@
+---
+title: "Sprawozdanie z listy 2"
+author: "Wiktoria Maciuszczak, album 287348"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    fig_caption: true
+    fig_width: 6.5
+    fig_height: 5
+    number_sections: true
+    fig_crop: false
+  html_document:
+    toc: true
+    df_print: paged
+subtitle: Eksploracja danych
+header-includes:
+- \usepackage[OT4]{polski}
+- \usepackage[utf8]{inputenc}
+- \usepackage{graphicx}
+- \usepackage{float}
+fontsize: 12pt
+---
+
+    
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+knitr::opts_chunk$set(
+  comment = NA
+)
+sanitize.text.function = function(x) {
+  x <- gsub("#", "\\#", x)
+  x
+}
+    
+library(xtable) # do tworzenia tabel texowych w pdf
+library(arules) # zawiera funkcję discretize() do zadania 1
+library(e1071) 
+library(datasets)# zawiera funkcję compareMatchedClasses() do zadania 1
+library(knitr)
+library(kableExtra)
+library(magrittr)
+
+```
+    
+\newpage   
+# Zadanie 1: Dyskretyzacja (przedziałowanie) cech ciągłych.
+    
+## Podpunkt (a): Dane: iris (R-pakiet datasets).
+
+
+Wczytujemy dane *iris*z pakietu *datasets*.
+    
+```{r wczytanie danych}
+# wczytanie danych iris 
+dane <-iris
+
+```
+Autorem danych jest Fisher i Anderson. Zawierają one informacje o długości i szerokości działek kielicha (ang. sepal) i płatków(ang.petal) trzech gatunków irysów(tj.setosa, versicolor, virginica) wyrażone w centymetrach. 
+Obserwacji jest `r nrow(dane)`. Liczba cech wynosi `r ncol(dane)`. \newline
+Typy cech znajdziemy w tabeli \ref{tab_typycech}
+```{r tabela typów cech, echo=FALSE, results='asis'}
+tab.typy<-data.frame(sapply(dane, class))
+xtab.typy<-xtable(tab.typy,
+                  caption="Tabela typów cech",
+                  label="tab_typycech")
+print(xtab.typy, comment=FALSE, table.placement="H")
+```
+Cechy to:
+\begin{itemize}
+\item \textbf{Sepal.Length} (numeric) – długość działki kielicha
+\item \textbf{Sepal.Width} (numeric) – szerokość działki kielicha
+\item \textbf{Petal.Length} (numeric) – długość płatka
+\item \textbf{Petal.Width} (numeric) – szerokość płatka
+\item \textbf{Species} (factor; 3 poziomy: `r levels(dane$Species)`) – gatunki roślin
+\end{itemize}
+
+Liczbę danych dla poszczególnych gatunków znajdziemy w Tabeli \ref{tab_gatunki}
+```{r tabela liczności gatunków, echo=FALSE, results='asis'}
+tab.gatunki<-table(dane$Species)
+xtab.gatunki<-xtable(tab.gatunki,
+                     caption="Liczba danych dla poszczególnych gatunków",
+                     label="tab_gatunki")
+print(xtab.gatunki, table.placement="H", comment=FALSE)
+```
+Wniosek: zbiór danych jest zbalansowany.
+Liczba braków wynosi `r sum(is.na(dane))`.
+Liczba duplikatów wynosi `r sum(duplicated(dane))`. Znajdują się one w wierszu `r which(duplicated(dane))`.
+Można zauważyć charakterystyczny sposób uporządkowania danych według gatunków irysów. Kolejno są: setosa, versicolor, virginica.
+```{r uporzadkowanie}
+#sprawdzenie wszystkich unikalnych wartości zmeinnej Species
+unique(dane$Species)
+```
+## Podpunkt (b): wybór cech
+<!-- 
+     Wykorzystując wybrane narzędzia analizy opisowej, przeanalizuj krótko 
+     własności poszczególnych cech i wybierz: jedną cechę o najlepszej 
+     i jedną o najgorszej zdolności dyskryminacyjnej (tzn. zdolności do 
+     separacji klas/gatunków).
+-->
+
+Sprawdzamy na rysunku \ref{fig:wykresy_rozrzutu} wykresy rozrzutu cech ilościowych względem 
+cechy jakościowej *Species*.
+
+```{r wykresy_rozrzutu, fig.cap="Wykresy rozrzutu cech ilościowych względem cechy jakościowej", fig.label="fig:wykresy_rozrzutu", fig.pos="H", echo=FALSE}
+y <- runif(150)
+par(mfrow=c(2,2))
+kolory=c("orchid1", "lightblue", "lightgreen")
+plot(iris$Sepal.Length,y, col=kolory[iris$Species], xlab="Długość działki kielicha", ylab=" ", pch=15, main="Sepal.Length")
+plot(iris$Sepal.Width,y, col=kolory[iris$Species], pch=15, xlab = "Szerokość działki kielicha", ylab=" ",main="Sepal.Width")
+plot(iris$Petal.Length,y, col=kolory[iris$Species], pch=15, xlab = "Długość płatka", ylab= " ",main="Petal.Length")
+plot(iris$Petal.Width,y, col=kolory[iris$Species], pch=15,  xlab="Szerokość płatka", ylab=" ", main="Petal.Width")
+```
+
+Zobaczmy również analogiczne wykresy pudełkowe na rysunku \ref{fig:boxploty}
+
+```{r boxploty, fig.cap="Boxploty dla zmiennych ilościowych względem cechy jakościowej", fig.label="fig:boxploty", echo=FALSE}
+par(mfrow=c(2,2))
+kolory=c("orchid1", "lightblue", "lightgreen")
+plot(iris$Sepal.Length ~ iris$Species, col=kolory, main="Sepal.Length", xlab="Gatunek", ylab="Długość działki kielicha")
+plot(iris$Sepal.Width ~ iris$Species, col=kolory, main="Sepal.Width", xlab="Gatunek", ylab="Szerokość działki kielicha")
+plot(iris$Petal.Length ~ iris$Species, col=kolory, main="Petal.Width", xlab="Gatunek", ylab="Długość płatka")
+plot(iris$Petal.Width ~ iris$Species, col=kolory, main="Petal.Length", xlab="Gatunek", ylab="Szerokość płatka")
+```
+Wniosek: Najlepszą zdolnością dyskryminacyjną charakteryzuje się cecha \textbf{Petal.Width}. Analizując wykresy rozrzutu można zauważyć, że wykresy poszczególnych gatunków są najlepiej rozdzielone, a nakładanie się punktów jest niewielkie. Ponadto wykresy pudełkowe wskazują na wyraźne różnice zakresach oraz medianach między badanymi gatunkami, wykresy pudełkowe prawie się nie nakładają. \newline
+Z drugiej strony cecha \textbf{Sepal.Width} wykazuje wyraźne nakładanie się wartości między gatunkami, a wykresy pudełkowe są bardzo blisko siebie. Cecha ta ma najgorszą zdolność dyskryminacyjną.
+
+
+## Podpunkt (c): porównanie nienadzorowanych metod dyskretyzacji
+
+<!--
+    Dla wybranych w punkcie b) cech zastosuj i porównaj wyniki uzyskane 
+    dla różnych metod dyskretyzacji nienadzorowanej (ang. unsupervised 
+    discretization), przyjmując, że liczba kategorii jest równa liczbie klas 
+    (tzn. K = 3). 
+    
+    W porównaniach uwzględnij algorytmy: 
+    - equal width, 
+    - equal frequency, 
+    - k-means clustering 
+    - oraz dyskretyzację na bazie przedziałów zadanych przez użytkownika.
+    
+(Wskazówka: można wykorzystać funkcję discretize() z R-pakietu arules).
+Wykorzystując porównanie z rzeczywistymi etykietkami klas (zmienna Species),
+postaraj się rozstrzygnąć, który algorytm dyskretyzacji okazał się najbardziej 
+skuteczny. Czy wyniki otrzymane dla najlepszej cechy różnią się istotnie 
+od wyników dla najgorszej cechy?
+-->
+
+Docelowa liczba przedziałów to $K=3$. Wykorzystamy funkcję *discretize()* 
+z pakietu \textbf{arules}.
+
+### Metoda (domyślna) oparta na równych częstościach (ang. equal frequency)      
+
+Tabele liczebności zmiennych \textbf{Petal.Width, Sepal.Width} po dyskretytacji metodą opartą na równych częstościach znajdują się kolejno w tabelach: \ref{tab:liczebnosci_x2}, \ref{tab:liczebnosci_x4}
+```{r dyskretyzacja_czestosci, echo=FALSE, results='asis'}
+# x1<-iris[,"Petal.Length"]
+# x1.disc.equal.freq<-discretize(x1, breaks=3)
+# tabx1<-table(x1.disc.equal.freq)
+# names(tabx1) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx1)))
+# xtab.x1<- xtable(tabx1, caption = "Rozkład zmiennej Petal.Length po dyskretyzacji metodą równych częstości", label = "tab:czestosci_x1")
+# print(xtab.x1, table.placement="H", comment=FALSE)
+
+
+x2 <- iris[,"Petal.Width"]
+x2.disc.equal.freq <- discretize(x2, breaks=3)
+
+tabx2 <- table(x2.disc.equal.freq)
+
+names(tabx2) <- paste0("$", names(tabx2), "$")
+
+xtab.x2 <- xtable(
+  tabx2,
+  caption="Liczebności zmiennej Petal.Width po dyskretyzacji metodą równych częstości",
+  label="tab:liczebnosci_x2"
+)
+
+print(
+  xtab.x2,
+  sanitize.text.function = identity,
+  table.placement="H",
+  comment=FALSE
+)
+
+# x3<-iris[,"Sepal.Length"]
+# x3.disc.equal.freq<-discretize(x3, breaks=3)
+# tabx3<-table(x3.disc.equal.freq)
+# names(tabx3) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx3)))
+# xtab.x3<-xtable(tabx3, caption="Rozkład zmiennej Sepal.Length metodą równych częstości", label="tab:czestosci_x3")
+# print(xtab.x3, table.placement="H", comment=FALSE)
+
+x4<-iris[,"Sepal.Width"]
+x4.disc.equal.freq<-discretize(x4, breaks=3)
+tabx4<-table(x4.disc.equal.freq)
+#names(tabx4) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx4)))
+names(tabx4) <- paste0("$", names(tabx4), "$")
+xtab.x4<-xtable(tabx4, caption="Liczebności zmiennej Sepal.Width po dyskretyzacji metodą równych częstości", label="tab:liczebnosci_x4")
+print(xtab.x4,   sanitize.text.function = identity,table.placement="H", comment=FALSE)
+```
+
+Histogramy zmiennych \textbf{Petal.Length, Petal.Width, Sepal.Length, Sepal.Width} z granicami przedziałów znajdują się na rysunku  \ref{fig:hist_czestosci}
+
+```{r hist_czestosci, echo=FALSE, fig.cap="Histogramy po dyskretyzacji opartej na równych częstosciach", echo=FALSE,fig.width=7, fig.height=3}
+par(mfrow=c(1,2), mar=c(4,4,2,1))
+# hist(x1, breaks = 10, main = "Petal.Length")
+# breaks.equal.frequency1 <- attributes(x1.disc.equal.freq)$"discretized:breaks"
+# abline(v = breaks.equal.frequency1, col = "red", lwd=3)
+
+hist(x2, breaks = 10, xlab="Szerokość płatka", ylab="Liczebność", main = "Petal.Width")
+breaks.equal.frequency2 <- attributes(x2.disc.equal.freq)$"discretized:breaks"
+abline(v = breaks.equal.frequency2, col = "red", lwd=3)
+
+# hist(x3, breaks = 10, main = "Sepal.Lenth")
+# breaks.equal.frequency3 <- attributes(x3.disc.equal.freq)$"discretized:breaks"
+# abline(v = breaks.equal.frequency3, col = "red", lwd=3)
+
+hist(x4, breaks = 10, xlab="Szerokość działki kielicha", ylab="Liczebność", main = "Sepal.Width")
+breaks.equal.frequency4 <- attributes(x4.disc.equal.freq)$"discretized:breaks"
+abline(v = breaks.equal.frequency4, col = "red", lwd=3)
+```
+Na histogramach można zauważyć, że zmienna Petal.Width charakteryzuje się wyraźniejszym skupieniem obserwacji w kilku zakresach wartości (granice je dobrze rozdzielają). Wskazuje to na dobrą zdolność dyskretyzacyjną. Dla zmiennej Sepal.Width rozkład jest bardziej równomierny, a granice przedziałów są mniej naturalne-jeden przecina się w połowie najwyższego słupka. Wskazuje to na słabszą zdolność dyskretyzacyjną.
+
+Wykresy mozaikowe zmiennych \textbf{Petal.Length, Petal.Width, Sepal.Length, Sepal.Width} znajdują się na rysunku \ref{fig:mozaika_czestosci}
+```{r mozaika_czestosci, fig.cap="Wykresy mozaikowe po dyskretyzacji opartej na równych częstościach", fig.width=7, fig.height=3, echo=FALSE}
+par(mfrow=c(1,3), mar=c(7,5,3,3))
+kolory=c("orchid1", "lightblue", "lightgreen")
+# plot(iris$Species~x1.disc.equal.freq, main="Petal.Length", xlab="Przedziały", ylab="Gatunek",col=kolory, las=2, cex.axis=0.8)
+plot(iris$Species~x2.disc.equal.freq, main="Petal.Width", xlab="Przedziały", ylab="Gatunek", col=kolory)
+# plot(iris$Species~x3.disc.equal.freq, main="Sepal.Length", xlab="Przedziały", ylab="Gatunek", col=kolory)
+plot(iris$Species~x4.disc.equal.freq, main="Sepal.Wight", xlab="Przedziały", ylab="Gatunek",col=kolory)
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+```
+Na wykresie mozaikowym dla zmiennej Petal.Width widoczne jest wyraźne zrónicowanie udziału poszczególnych gatunków irysów w przedziałach. W pierwszym widzimy tylko jeden gatunek(virginica), w drugim można zauważyć pozostałe dwa gatunki (z dominacją versicolor). Podobnie w trzecim, ale z dominacją setosa. \newline
+W przypadku zmiennej Sepal.Width wszystkie gatunki znajdują się we wszystkich przedziałach. Ich granice nie prowadzą do wyraźnej separacji. \newline
+\newline
+Wykresy rozrzuty zmiennych \textbf{Petal.Width, Sepal.Width} po dyskretyzacji metodą opartą na równych częstościach znajduje się na rysunku \ref{fig:rozrzutu_czestosci}
+
+```{r rozrzutu_czestosci, fig.cap="Wykresy rozrzutu po dyskretyzacji metodą opartą na równych częstościach", echo=FALSE, fig.height=3, fig.width=7}
+par(mfrow=c(1,3))
+# plot(x1, y, col=kolory[iris$Species], main = "Petal.Length")
+# abline(v = breaks.equal.frequency1, col = "darkblue", lwd=3)
+
+plot(x2, y, col=kolory[iris$Species], xlab="Szerokość płatka", ylab="Wartości", main = "Petal.Width")
+abline(v = breaks.equal.frequency2, col = "darkblue", lwd=3)
+
+# plot(x3, y, col=kolory[iris$Species], main = "Sepal.Length")
+# abline(v = breaks.equal.frequency3, col = "darkblue", lwd=3)
+
+plot(x4, y, col=kolory[iris$Species], xlab="Szerokość działki kielicha", ylab="Wartości",main = "Sepal.Width")
+abline(v = breaks.equal.frequency4, col = "darkblue", lwd=3)
+
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+```
+Na wykresie rozrzutu dla zmiennej Petal.Width można zauważyć niemal idealny podział na poszczególne gatunki. Przedziały odpowiadają określony klasom. \newline
+Na wykresie zmiennej Sepal Width jedynie trzeci przedział jest prawie idealny, tzn. występuje tam głównie gatunek setosa. W pozostałych gatunki są wymieszane 
+
+### Dyskretyzacja oparta na przedziałach o jednakowej szerokości (ang. equal interval width)
+
+```{r dyskretyzacja_przedzialy, echo=FALSE, results='asis'}
+# x1<-iris[,"Petal.Length"]
+# x1.disc.equal.width<-discretize(x1, method="interval", breaks=3)
+# tabx1<-table(x1.disc.equal.width)
+# names(tabx1) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx1)))
+# xtab.x1<- xtable(tabx1, caption = "Rozkład zmiennej Petal.Length po dyskretyzacji metodą równych szerokości", label = "tab:szerokosci_x1")
+# print(xtab.x1, table.placement="H", comment="FALSE")
+
+par(mforw=c(1,2))
+x2<-iris[,"Petal.Width"]
+x2.disc.equal.width<-discretize(x2, method="interval", breaks=3)
+tabx2<-table(x2.disc.equal.width)
+names(tabx2) <- paste0("$", names(tabx4), "$")
+xtab.x2<-xtable(tabx2, caption="Liczebności zmiennej Petal.Width po dyskretyzacji metodą opartą na przedziałach o jednakowej szerokości", label="tab:szerokosci_x2")
+print(xtab.x2, sanitize.text.function=identity, table.placement="H", comment=FALSE)
+
+# x3<-iris[,"Sepal.Length"]
+# x3.disc.equal.width<-discretize(x3, method="interval", breaks=3)
+# tabx3<-table(x3.disc.equal.width)
+# names(tabx3) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx3)))
+# xtab.x3<-xtable(tabx3, caption="Rozkład zmiennej Sepal.Length po dyskretyzacji metodą równych szerokości", label="tab:szerokosci_x3")
+# print(xtab.x3, table.placement="H", comment="FALSE")
+
+x4<-iris[,"Sepal.Width"]
+x4.disc.equal.width<-discretize(x4, method="interval", breaks=3)
+tabx4<-table(x4.disc.equal.width)
+names(tabx4) <- paste0("$", names(tabx4), "$")
+xtab.x4<-xtable(tabx4, caption="Liczebności zmiennej Sepal.Width po dyskretyzacji metodą opartą na przedziałach o jednakowej szerokości", label="tab:szerokosci_x4")
+print(xtab.x4, sanitize.text.function = identity, table.placement="H", comment=FALSE)
+
+```
+Histogramy zmiennych \textbf{Petal.Length, Petal.Width, Sepal.Length, Sepal.Width} znajdują się na rysunku  \ref{fig:hist_szerokosci}
+
+```{r hist_szerokosci, fig.cap="Histogramy po dyskretyzacji metodą opartą na przedziałach o jednakowej szerokości", echo=FALSE, fig.width=7, fig.height=3}
+par(mfrow=c(1,2), mar=c(4,4,2,1))
+# hist(x1, breaks = 10, main = "Petal.Length")
+# breaks.equal.width1 <- attributes(x1.disc.equal.width)$"discretized:breaks"
+# abline(v = breaks.equal.width1, col = "red", lwd=3)
+
+hist(x2, breaks = 10, xlab="Szerokość płatka", ylab="Liczebność", main = "Petal.Width")
+breaks.equal.width2 <- attributes(x2.disc.equal.width)$"discretized:breaks"
+abline(v = breaks.equal.width2, col = "red", lwd=3)
+
+# hist(x3, breaks = 10, main = "Sepal.Lenth")
+# breaks.equal.width3 <- attributes(x3.disc.equal.width)$"discretized:breaks"
+# abline(v = breaks.equal.width3, col = "red", lwd=3)
+
+hist(x4, breaks = 10, xlab="Szerokość działki kielicha", ylab="Liczebność", main = "Sepal.Width")
+breaks.equal.width4 <- attributes(x4.disc.equal.width)$"discretized:breaks"
+abline(v = breaks.equal.width4, col = "red", lwd=3)
+```
+Podobnie jak przy dyskretyzacji metodą opartą na równych częstościach przedziały dla zmiennej Petal.Width dobrze rozróżniają obserwacje, a dla zmiennej Sepal.Width podział nie jest trafny.
+
+
+Wykresy mozaikowe zmiennych \textbf{Petal.Length, Petal.Width, Sepal.Length, Sepal.Width} znajdują się na rysunku \ref{fig:mozaika_szerokosci}
+```{r mozaika_szerokosci, fig.cap="Wykresy mozaikowe po dyskretyzacji opartej na przedziałach o jednakowej szerokości", fig.width=7, fig.height=3, echo=FALSE}
+par(mfrow=c(1,3), mar=c(7,5,3,3))
+kolory=c("orchid1", "lightblue", "lightgreen")
+# plot(iris$Species~x1.disc.equal.width, main="Petal.Length", xlab="Przedziały", ylab="Gatunek",col=kolory, las=2, cex.axis=0.8)
+plot(iris$Species~x2.disc.equal.width, main="Petal.Width", xlab="Przedziały", ylab="Gatunek", col=kolory)
+# plot(iris$Species~x3.disc.equal.width, main="Sepal.Length", xlab="Przedziały", ylab="Gatunek", col=kolory)
+plot(iris$Species~x4.disc.equal.width, main="Sepal.Width", xlab="Przedziały", ylab="Gatunek",col=kolory)
+
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+```
+Wykres mozaikowy dla zmiennej Petal.Width wskazuje bardzo dobrą zdolność dyskretyzacyjną . W pierwszym przedziale występują wyłącznie obserwacje gatunku virginica, w drugim dominuje gatunek versicolor przy niewielkim udziale setosy, natomiast w trzecim przeważa gatunek setosa z bardzo małym udziałem versicolor. \newline
+Na wykresie dla zmiennej Sepal.Width pierwszy i drugi przedział zawiera obserwacje wszystkich gatunków, a trzeci obserwacje gatunku virginica z niewilkim udziałem setosy.
+
+Wykresy rozrzutu dla zmiennych \textbf{Petal.Width, Sepal.Width} znajdują się na rysunku \ref{fig:rozrzutu_szerokosci}
+```{r rozrzutu_szerokosci, fig.cap="Wykresu rozrzutu po dyskretyzacji metodą opartą na przedziałach o jednakowej szerokości", echo=FALSE, fig.height=3, fig.width=7}
+par(mfrow=c(1,3))
+# plot(x1, y, col=kolory[iris$Species], main = "Petal.Length")
+# abline(v = breaks.equal.width1, col = "darkblue", lwd=3)
+
+plot(x2, y, col=kolory[iris$Species], xlab="Szerokość płatka", ylab="Wartości", main = "Petal.Width")
+abline(v = breaks.equal.width2, col = "darkblue", lwd=3)
+
+
+# plot(x3, y, col=kolory[iris$Species], main = "Sepal.Length")
+# abline(v = breaks.equal.width3, col = "darkblue", lwd=3)
+
+
+plot(x4, y, col=kolory[iris$Species], xlab="Szerokość działki kielicha", ylab="Wartości", main = "Sepal.Width")
+abline(v = breaks.equal.width4, col = "darkblue", lwd=3)
+
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+```
+Na wykresie rozrzutu zmiennej Petal.Width można zauważyć wyraźne rozdzielenie obserwacji poszczególnych gatunków. W każdym przedziale dominują obserwacji jednego gatunku, występują pojedyncze odstępstwa. W szczególności w pierwszym przedziale występują tylko obserwacje gatunku setosa. \newline
+Na wykresie zmiennej Sepal.Width w pierwszych dwóch przedziałach można zauważyć wszystkie gatunki. W ostatnim dominują obserwacje zmiennej setosa z niewielką ilością obserwacji zmiennej virginica
+
+### Dyskretyzacja oparta na algorytmie grupowania (ang. k-means discretization)
+```{r dyskretyzacja_grupowanie, echo=FALSE, results='asis'}
+# x1<-iris[,"Petal.Length"]
+# x1.disc.k.means<-discretize(x1, method="cluster", breaks=3)
+# tabx1<-table(x1.disc.k.means)
+# names(tabx1) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx1)))
+# xtab.x1<- xtable(tabx1, caption = "Rozkład zmiennej Petal.Length po dyskretyzacji metodą równych częstości", label = "tab:czestosci_x1")
+# print(xtab.x1, table.placement="H", comment="FALSE")
+
+
+x2<-iris[,"Petal.Width"]
+x2.disc.k.means<-discretize(x2, method="cluster", breaks=3)
+tabx2<-table(x2.disc.k.means)
+names(tabx2) <- paste0("$", names(tabx4), "$")
+xtab.x2<-xtable(tabx2, caption="Rozkład zmiennej Petal.Width po dyskretyzacji opartą na algorytmie grupowania", label="tab:grupowanie_x2")
+print(xtab.x2, sanitize.text.function=identity, table.placement="H", comment="FALSE")
+
+# x3<-iris[,"Sepal.Length"]
+# x3.disc.k.means<-discretize(x3, method="cluster", breaks=3)
+# tabx3<-table(x3.disc.k.means)
+# names(tabx3) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx3)))
+# xtab.x3<-xtable(tabx3, caption="Rozkład zmiennej Sepal.Length metodą równych częstości", label="tab:czestosci_x3")
+# print(xtab.x3, table.placement="H", comment="FALSE")
+
+x4<-iris[,"Sepal.Width"]
+x4.disc.k.means<-discretize(x4, method="cluster", breaks=3)
+tabx4<-table(x4.disc.k.means)
+names(tabx4) <- paste0("$", names(tabx4), "$")
+xtab.x4<-xtable(tabx4, caption="Rozkład zmiennej Sepal.Width po dyskretyzacji opartj na algorytmie grupowania", label="tab:grupowanie_x4")
+print(xtab.x4, table.placement="H", sanitize.text.function=identity,comment="FALSE")
+```
+
+Histogramy zmiennych \textbf{Petal.Length, Petal.Width, Sepal.Length, Sepal.Width} po dyskretyzacji opartej na algorytmie grupowania znajdują się na rysunku  \ref{fig:hist_grupowanie}
+```{r hist_grupowanie, fig.cap="Histogramy po dyskretyzacji opartej na algorytmie grupowania", echo=FALSE, fig.width=7, fig.height=3}
+par(mfrow=c(1,2), mar=c(4,4,2,1))
+# hist(x1, breaks = 10, main = "Petal.Length")
+# breaks.k.means1 <- attributes(x1.disc.k.means)$"discretized:breaks"
+# abline(v = breaks.k.means1, col = "red", lwd=3)
+
+hist(x2, breaks = 10, xlab="Szerokość płatka", ylab="Liczebność",main = "Petal.Width")
+breaks.k.means2 <- attributes(x2.disc.k.means)$"discretized:breaks"
+abline(v = breaks.k.means2, col = "red", lwd=3)
+
+# hist(x3, breaks = 10, main = "Sepal.Lenth")
+# breaks.k.means3 <- attributes(x3.disc.k.means)$"discretized:breaks"
+# abline(v = breaks.k.means3, col = "red", lwd=3)
+
+hist(x4, breaks = 10, xlab="Szerokość działki kielicha", ylab="Liczebność", main = "Sepal.Width")
+breaks.k.means4<- attributes(x4.disc.k.means)$"discretized:breaks"
+abline(v = breaks.k.means4, col = "red", lwd=3)
+```
+Podobnie jak po dyskretyzacjach poprzednimi metodami na histogramie zmiennej Petal.Width widoczny jest uporządkowany podział na poszczególne klasy, a na wykresie zmiennej Sepal.Width nie ma wyraźnej separacji klas. \newline
+Wykresy mozaikowe zmiennych \textbf{Petal.Length, Petal.Width, Sepal.Length, Sepal.Width} znajdują się na rysunku \ref{fig:mozaika_grupowanie}
+```{r mozaika_grupowanie, fig.cap="Wykresy mozaikowe po dyskretyzacji opartej na algorytmie grupowania", fig.width=7, fig.height=3, echo=FALSE}
+par(mfrow=c(1,3), mar=c(7,5,3,3))
+kolory=c("orchid1", "lightblue", "lightgreen")
+# plot(iris$Species~x1.disc.equal.width, main="Petal.Length", xlab="Przedziały", ylab="Gatunek",col=kolory, las=2, cex.axis=0.8)
+plot(iris$Species~x2.disc.k.means, main="Petal.Width", xlab="Przedziały", ylab="Gatunek", col=kolory)
+# plot(iris$Species~x3.disc.equal.width, main="Sepal.Length", xlab="Przedziały", ylab="Gatunek", col=kolory)
+plot(iris$Species~x4.disc.k.means, main="Sepal.Width", xlab="Przedziały", ylab="Gatunek",col=kolory)
+
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+```
+Wykres mozaikowy dla zmiennej Petal.Width wskazuje bardzo dobrą zdolność dyskretyzacyjną . W pierwszym przedziale występują wyłącznie obserwacje gatunku virginica, w drugim dominuje gatunek versicolor przy niewielkim udziale setosy, natomiast w trzecim przeważa gatunek setosa z bardzo małym udziałem versicolor. \newline
+Na wykresie dla zmiennej Sepal.Width pierwszy i drugi przedział zawiera obserwacje wszystkich gatunków, a trzeci obserwacje gatunku virginica z niewilkim udziałem setosy.
+Wykresy rozrzutu zmiennych \textbf{Petal.Width, Sepal.Width} znajdują się odpowiednio na rysunku \ref{fig:rozrzutu_grupowanie}
+```{r rozrzutu_grupowanie, fig.cap="Wykresy rozrzutu po dyskretyzacji opartej na algorytmie grupowania", echo=FALSE, fig.height=3, fig.width=7}
+par(mfrow=c(1,3))
+# plot(x1, y, col=kolory[iris$Species], main = "Petal.Length")
+# abline(v = breaks.k.means1, col = "darkblue", lwd=3)
+
+plot(x2, y, col=kolory[iris$Species], xlab="Szerokość płatka", ylab="Wartości", main = "Petal.Width")
+abline(v = breaks.k.means2, col = "darkblue", lwd=3)
+
+
+# plot(x3, y, col=kolory[iris$Species], main = "Sepal.Length")
+# abline(v = breaks.k.means3, col = "darkblue", lwd=3)
+
+
+plot(x4, y, col=kolory[iris$Species], xlab="Szerokość działki kielicha", ylab="Wartości", main = "Sepal.Width")
+abline(v = breaks.k.means4, col = "darkblue", lwd=3)
+
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+```
+
+Na wykresie rozrzutu zmiennej Petal.Width można zaobserwować niemal idealny podział na poszczególne gatunki. Jeżeli w danym przedziale występują inne obserwacji niż powinnny to tylko w niewielkiej ilości. \newline
+Na wykresie zmiennej Sepal.Width w pierwszym i drugim przedziale występują obserwacje wszystkich gatunków, a w trzecim głównie obserwacje zmiennej setosa i pojedyncze zmiennej versicolor
+
+
+### Dyskretyzacja z przedziałami zadanymi przez użytkownika
+
+```{r dyskretyzacja_user, results='asis', echo=FALSE}
+# x1.disc.user <- discretize(x1, method = "fixed",
+#       breaks = c(-Inf, 0.75, 1.75 ,Inf), labels = c("small","medium", "large"))
+# tabx1.user<-table(x1.disc.user)
+# names(tabx1) <- paste0("$", names(tabx1), "$")
+# xtab1<- xtable(tabx1, caption = "Rozkład zmiennej Petal.Length po dyskretyzacji z przedziałami zadanymi przez użytkownika", label = "tab:user_x1")
+# print(xtab1, sanitize.text.function=identity,table.placement="H", comment="FALSE")
+
+
+
+x2.disc.user <- discretize(x2, method = "fixed",
+      breaks = c(-Inf, 0.75, 1.75 ,Inf), labels = c("small","medium", "large"))
+tabx2.user<-table(x2.disc.user)
+names(tabx2) <- paste0("$", names(tabx4), "$")
+xtab2<- xtable(tabx2, caption = "Rozkład zmiennej Petal.Width po dyskretyzacji z przedziałami zadanymi przez użytkownika", label = "tab:user_x2")
+print(xtab2, sanitize.text.function=identity,table.placement="H", comment="FALSE")
+
+# x3.disc.user <- discretize(x3, method = "fixed",
+#       breaks = c(-Inf, 0.75, 1.75 ,Inf), labels = c("small","medium", "large"))
+# tabx1.user<-table(x1.disc.user)
+# names(tabx3) <- paste0("$", names(tabx3), "$")
+# xtab3<- xtable(tabx3, caption = "Rozkład zmiennej Sepal.Length po dyskretyzacji z przedziałami zadanymi przez użytkownika", label = "tab:user_x3")
+# print(xtab3, sanitize.text.function=identity,table.placement="H", comment="FALSE")
+
+
+
+x4.disc.user <- discretize(x4, method = "fixed",
+      breaks = c(-Inf, 2.9, 3.25 ,Inf), labels = c("small","medium", "large"))
+tabx4.user<-table(x4.disc.user)
+names(tabx4) <- gsub(",", "--", gsub("\\[|\\]", "", names(tabx2)))
+xtab.x4<- xtable(tabx4, caption = "Rozkład zmiennej Sepal.Width po dyskretyzacji z przedziałami zadanymi przez użytkownika", label = "tab:user_x4")
+print(xtab.x4, table.placement="H", sanitize.text.function=identity,comment="FALSE")
+
+```
+Hitogramy po dyskretyzacji z przedziałami zadanymi przez użytkownika dla zmiennej \textbf{Petal.Width, Sepal.Width} znajdują się na rysunku \ref{fig:histt_user}
+
+```{r hist_user, fig.cap="Histogramy po dyskretyzacji z przedziałami zadanymi przez użytkownika", echo=FALSE, fig.label="fig:hist_user", fig.width=7, fig.height=3}
+par(mfrow=c(1,2), mar=c(4,4,2,1))
+
+# hist(x1, breaks = 10, xlab="Długość płatka", ylab="Liczebność", main = "Petal.Length")
+# breaks.user1 <- attributes(x1.disc.user)$"discretized:breaks"
+# abline(v = breaks.user1, col = "red", lwd=3)
+
+hist(x2, breaks = 10, xlab="Szerokość płatka", ylab="Liczebność", main = "Petal.Width")
+breaks.user2 <- attributes(x2.disc.user)$"discretized:breaks"
+abline(v = breaks.user2, col = "red", lwd=3)
+
+# hist(x3, breaks = 10, xlab="Długość działki kielicha", ylab="Liczebność", main = "Sepal.Length")
+# breaks.user3 <- attributes(x2.disc.user)$"discretized:breaks"
+# abline(v = breaks.user3, col = "red", lwd=3)
+
+hist(x4, breaks = 10, xlab="Szerokość działki kielicha", ylab="Liczebność", main = "Sepal.Width")
+breaks.user4<- attributes(x4.disc.user)$"discretized:breaks"
+abline(v = breaks.user4, col = "red", lwd=3)
+```
+Na histogramie zmiennej Petal.Width przedział zostały dobrane niemal idealnie. Natomiast na histogramie dla zmiennej Sepal.Width dobór przedziałów nie pozwala na uzyskanie równie czytelnego podziału. \newline
+Wykresy mozaikowe dla zmiennych \textbf{Petal.Width, Sepal.Width} znajdują się na rysunku \ref{fig:mozaika_user}
+```{r mozaika_user, fig.cap="Wykresy mozaikowe po dyskretyzacji z przedziałami zadanymi przez użytkownika", fig.width=7, fig.height=3, echo=FALSE}
+par(mfrow=c(1,3), mar=c(7,4,3,2))
+kolory=c("orchid1", "lightblue", "lightgreen")
+# plot(iris$Species~x1.disc.user, main="Petal.Length", xlab="Przedziały", ylab="Gatunek",col=kolory)
+plot(iris$Species~x2.disc.user, main="Petal.Width", xlab="Przedziały", ylab="Gatunek",col=kolory)
+# plot(iris$Species~x3.disc.user, main="Sepal.Length", xlab="Przedziały", ylab="Gatunek",col=kolory)
+plot(iris$Species~x4.disc.user, main="Sepal.Width", xlab="Przedziały", ylab="Gatunek", col=kolory)
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+```
+Na wykresie mozaikowym zmiennej Petal.Length w pierwszym przedziale znajdują się tylko obserwacje gatunku virginica, w drugim dominują obserwacje gatunku versicolor z niewielką ilością gatunku setosa, a w trzecim wyraźnie dominują obserwacje zmiennej setosa z bardzo niewielką ilością obserwacji virginica. \newline
+Na wykresue zmiennej Sepal.Width w każdym z przedziałów są obserwacje wszystkich gatunków, zmienia się jedynie ich ilość. \newline
+Wykresy rozrzutu zmiennych \textbf{Petal.Width, Sepal.Width} znajdują się na rysunku \ref{rozrzutu_user}
+```{r rozrzutu_user, fig.cap="Wykresy rozrzutu po dyskretyzacji z przedziałami zadanymi przez użytkownika", fig.lab="rozrzutu_user", echo=FALSE, fig.width=7, fig.height=3}
+par(mfrow=c(1,3))
+
+# plot(x1, y, col=kolory[iris$Species], main = "Petal.Length")
+# abline(v = breaks.user2, col = "darkblue", lwd=3)
+
+plot(x2, y, col=kolory[iris$Species], main = "Petal.Width")
+abline(v = breaks.user2, col = "darkblue", lwd=3)
+# plot(x3, y, col=kolory[iris$Species], main = "Sepal.Length")
+# abline(v = breaks.user2, col = "darkblue", lwd=3)
+
+plot(x4, y, col=kolory[iris$Species], main = "Sepal.Width")
+abline(v = breaks.user4, col = "darkblue", lwd=3)
+
+plot.new()
+legend("center",
+       legend=levels(iris$Species),
+       col=kolory,
+       pch=19,
+       bty="n",
+       cex=1.1)
+
+```
+Na wykresie rozrzutu zmiennej Petal.Width podział na obserwacje gatunków jest wyraźny. W pierwszym przedziale występują tylko obserwacje gatunku setosa, w drugim gatunku versicolor z niewielką ilością obserwacji virginica, a w trzecim dominują obserwacje gatunku virginica z niewielką ilością obserwacji gatunku versicolor. \newline
+Na wykresie zmiennej Sepal.Width w pierwszym i drugim przedziale występują obserwacje wszystkich gatunków, a w trzecim dominują obserwacje gatunku setosa z niewielką ilością obserwacji gatunku virginica.
+
+### Podsumowanie
+
+```{r tabele_licznosci, echo=FALSE, results='hide'}
+tab.equal.freq2 <- table(x2.disc.equal.freq, iris$Species)
+tab.equal.freq2
+
+tab.equal.freq4 <- table(x4.disc.equal.freq, iris$Species)
+tab.equal.freq4
+
+tab.equal.width2<- table(x2.disc.equal.width, iris$Species)
+tab.equal.width2
+
+tab.equal.width4<- table(x4.disc.equal.width, iris$Species)
+tab.equal.width4
+
+tab.k.means2<- table(x2.disc.k.means, iris$Species)
+tab.k.means2
+
+tab.k.means4<- table(x4.disc.k.means, iris$Species)
+tab.k.means4
+
+tab.user2<- table(x2.disc.user, iris$Species)
+tab.user2
+
+tab.user4<- table(x4.disc.user, iris$Species)
+tab.user4
+
+
+
+```
+```{r wspolczynniki_zgodnosci_czestosci}
+ matchClasses(tab.equal.freq2, method="exact")
+ matchClasses(tab.equal.freq4, method="exact")
+ matchClasses(tab.equal.width2, method="exact")
+ matchClasses(tab.equal.width4, method="exact")
+ matchClasses(tab.k.means2, method="exact")
+ matchClasses(tab.k.means4, method="exact")
+ matchClasses(tab.user2, method="exact")
+ matchClasses(tab.user4, method="exact")
+``` 
+Analizując współczynniki zgodności (Cases in matched pairs) dla najlepiej dyskryminującej cechy Petal.Width, można zauważyć, że trzy metody – podział na przedziały o równej szerokości (equal.width), algorytm k-średnich (k-means) oraz ręcznie zdefiniowane przedziały (user) – osiągnęły najwyższy wynik na poziomie 96%. Metoda równych częstości (equal.freq) uzyskała nieznacznie niższy wynik 94.67%.
+
+Wyniki wskazują, że w analizowanym zbiorze danych metody k-means oraz ręcznego doboru przedziałów najlepiej odwzorowują strukturę klas, zapewniając wysoką zgodność z rzeczywistymi gatunkami irysów. Metoda equal.width również osiąga bardzo dobre wyniki, co sugeruje, że przy tej zmiennej rozkład pozwala na stosunkowo stabilny podział niezależnie od sposobu dyskretyzacji. Różnice między metodami są jednak niewielkie i dotyczą głównie jakości dopasowania granic przedziałów do naturalnej separacji klas.
+
+# Zadanie 2: Analiza składowych głównych (Principal Component Analysis (PCA))
+    
+## Dane: City Quality of Life Dataset (plik uaScoresDataFrame.csv, zródlo: Kaggle/Teleport.org)
+
+
+Zbiór danych zawiera wskaźniki opisujące jakość życia w wybranych miastach, 
+w tym m.in. takie charakterystyki jak: warunki mieszkaniowe, koszty utrzymania, 
+bezpieczeństwo, opieka zdrowotna, edukacja itp.
+
+Wszystkie cechy ilościowe przyjmują wartości w zakresie 0-10 (większa wartość 
+oznacza lepszy wynik).
+
+Dodatkowo mamy informację nt. lokalizacji danego miasta (zmienne UA_Continent 
+i UA_Country).
+
+## podpunkt a : dane
+
+
+Rozpoczynamy od wczytania danych  pliku csv.
+
+```{r wczytanie_danych, echo=FALSE }
+# wczytanie danych z pliku csv
+dane.2<- read.csv(file="C:/Users/wikma/OneDrive/Pulpit/eksploracja-danych/uaScoresDataFrame.csv")
+```
+```{r podglad_danych, echo=FALSE, results='hide'}
+# podgląd danych
+head(dane.2, 3)
+```
+## podpunkt b: Przygotowanie danych
+<!--
+Wczytaj dane do przestrzeni roboczej R'a i zapoznaj się z ich podstawowymi 
+własnościami. Następnie wybierz podzbiór zawierający wyłącznie cechy ilościowe.
+Porównaj zmienność (wariancję) poszczególnych cech i spróbuj rozstrzygnąć czy
+konieczne jest zastosowanie standaryzacji 
+(Wskazówka: można w tym celu wykorzysta¢ np. wykresy pudełkowe).
+
+-->
+```{r usuniecie_id, echo=FALSE}
+# usuwamy pierwszą kolumne, bo pełni rolę identyfikatora
+dane.2 <- dane.2[,-1]
+
+# dołączanie zmiennych
+attach(dane.2)
+```
+Liczba cech wynosi `r ncol(dane.2)` a liczba rekordów wynosi `r nrow(dane.2)`
+
+```{r typy zmiennych, echo=FALSE, results='hide'}
+str(dane.2)
+```
+
+Poszczególne cechy to:
+
+\begin{itemize}
+\item \textbf{UA\_Name} (chr) – nazwa miasta
+\item \textbf{UA\_Country} (chr) – kraj lub region
+\item \textbf{UA\_Continent} (chr) – kontynent
+
+\item \textbf{Housing} (numeric; koszty zakwaterowania / dostępność mieszkań; zakres: `r max(dane.2[["Housing"]]) - min(dane.2[["Housing"]])`)
+\item \textbf{Cost.of.Living} (numeric; ogólny koszt życia w mieście; zakres: `r max(dane.2[["Cost.of.Living"]]) - min(dane.2[["Cost.of.Living"]])`)
+\item \textbf{Startups} (numeric; poziom rozwoju środowiska startupowego; zakres: `r max(dane.2[["Startups"]]) - min(dane.2[["Startups"]])`)
+\item \textbf{Venture.Capital} (numeric; dostępność kapitału wysokiego ryzyka dla firm; zakres: `r max(dane.2[["Venture.Capital"]]) - min(dane.2[["Venture.Capital"]])`)
+\item \textbf{Travel.Connectivity} (numeric; poziom dostępności transportowej i połączeń komunikacyjnych; zakres: `r max(dane.2[["Travel.Connectivity"]])-min(dane.2[["Travel.Connectivity"]])`)
+\item \textbf{Commute} (numeric; wygoda i czas dojazdów w mieście; zakres: `r max(dane.2[["Commute"]]) - min(dane.2[["Commute"]])`)
+\item \textbf{Business.Freedom} (numeric; swoboda prowadzenia działalności gospodarczej; zakres: `r max(dane.2[["Business.Freedom"]]) - min(dane.2[["Business.Freedom"]])`)
+\item \textbf{Safety} (numeric; poziom bezpieczeństwa w mieście; zakres: `r max(dane.2[["Safety"]]) - min(dane.2[["Safety"]])`)
+\item \textbf{Healthcare} (numeric; jakość i dostępność opieki zdrowotnej; zakres: `r max(dane.2[["Healthcare"]]) - min(dane.2[["Healthcare"]])`)
+\item \textbf{Education} (numeric; poziom edukacji i dostępność placówek edukacyjnych; zakres: `r max(dane.2[["Education"]]) - min(dane.2[["Education"]])`)
+\item \textbf{Environmental.Quality} (numeric; jakość środowiska naturalnego; zakres: `r max(dane.2[["Environmental.Quality"]]) - min(dane.2[["Environmental.Quality"]])`)
+\item \textbf{Economy} (numeric; ogólna kondycja gospodarcza miasta; zakres: `r max(dane.2[["Economy"]]) - min(dane.2[["Economy"]])`)
+\item \textbf{Taxation} (numeric; poziom opodatkowania; zakres: `r max(dane.2[["Taxation"]]) - min(dane.2[["Taxation"]])`)
+\item \textbf{Internet.Access} (numeric; dostępność i jakość internetu; zakres: `r max(dane.2[["Internet.Access"]]) - min(dane.2[["Internet.Access"]])`)
+\item \textbf{Leisure...Culture} (numeric; oferta czasu wolnego i kultury; zakres: `r max(dane.2[["Leisure...Culture"]]) - min(dane.2[["Leisure...Culture"]])`)
+\item \textbf{Tolerance} (numeric; poziom otwartości i tolerancji społecznej; zakres: `r max(dane.2[["Tolerance"]]) - min(dane.2[["Tolerance"]])`)
+\item \textbf{Outdoors} (numeric; możliwości aktywności na świeżym powietrzu i rekreacji; zakres: `r max(dane.2[["Outdoors"]]) - min(dane.2[["Outdoors"]])`)
+\end{itemize}
+
+```{r podzial_zmiennych}
+# Dzielimy zmienne na [jakosciowe] i [ilosciowe] 
+jakosciowe <- which(sapply(dane.2, is.factor))
+ilosciowe <- sapply(dane.2, is.numeric)
+tekstowe<-which(sapply(dane.2, is.character))
+```
+
+Zmienne ilościowe to:
+\begin{itemize}
+`r paste("\\item", gsub("_", "\\\\_", colnames(dane.2)[ilosciowe]), collapse = "\n")`
+\end{itemize}
+
+Zmienne tekstowe to:
+\begin{itemize}
+`r paste("\\item", gsub("_", "\\\\_", colnames(dane.2)[tekstowe]), collapse = "\n")`
+\end{itemize}
+
+```{r brakujace_obserwacje}
+# liczbe brakujacych obserwacji 
+sum(is.na(dane.2))
+
+# połozenie brakujacych obserweacji
+if (sum(is.na(dane.2)) != 0){
+  which(is.na(dane.2), arr.ind = TRUE)
+}
+```
+
+Brakujących obserwacji jest `r sum(is.na(dane.2))` \newline
+
+Wybieramy do analizy wyłącznie cechy ilościowe. \newline
+
+Wyznaczamy wariancje poszczególnych cech. \newline
+\begin{itemize}
+\item var(Housing) = `r var(Housing)`
+\item var(Cost.of.Living) = `r var(Cost.of.Living)`
+\item var(Startups) = `r var(Startups)`
+\item var(Venture.Capital) = `r var(Venture.Capital)`
+\item var(Travel.Connectivity) = `r var(Travel.Connectivity)`
+\item var(Commute) = `r var(Commute)`
+\item var(Business.Freedom) = `r var(Business.Freedom)`
+\item var(Safety) = `r var(Safety)`
+\item var(Healthcare) = `r var(Healthcare)`
+\item var(Education) = `r var(Education)`
+\item var(Environmental.Quality) = `r var(Environmental.Quality)`
+\item var(Economy) = `r var(Economy)`
+\item var(Taxation) = `r var(Taxation)`
+\item var(Internet.Access) = `r var(Internet.Access)`
+\item var(Leisure...Culture) = `r var(Leisure...Culture)`
+\item var(Tolerance) = `r var(Tolerance)`
+\item var(Outdoors) = `r var(Outdoors)`
+\end{itemize}
+ Wartości wariancji wahają się od około 2.20 do 6.52, co oznacza, że niektóre zmienne charakteryzują się znacznie większym rozproszeniem danych niż inne. W związku z tym zasadne jest przeprowadzenie standaryzacji, aby wszystkie zmienne miały porównywalny wpływ na dalszą analizę.
+```{r wariancje, echo=FALSE, results='hide'}
+# wariancje poszczególnych cech
+var(Housing)
+var(Cost.of.Living)
+var(Startups)
+var(Venture.Capital)
+var(Travel.Connectivity)
+var(Commute)
+var(Business.Freedom)
+var(Safety)
+var(Healthcare)
+var(Education)
+var(Environmental.Quality)
+var(Economy)
+var(Taxation)
+var(Internet.Access)
+var(Leisure...Culture)
+```
+Sprawdzamy również konieczność standaryzacji danych na podstawie wykresów pudełkowych, które znajdują się na rysunku \ref{fig:boxploty_przed_standaryzacja}.
+```{r boxploty_przed_standaryzacja, fig.cap="Wykresy pudełkowe przed standaryzacją", echo=FALSE, fig.width=7, fig.pos="H", fig.align='center',fig.height=7}
+# wykresy pudełkowe po standaryzacji
+par(mfrow=c(4,5), mar=c(4,3,2,1))
+
+boxplot(dane.2$Housing, col="lightblue", main="Housing", cex.main=0.8)
+boxplot(dane.2$Cost.of.Living, col="lightblue", main="Costs.of.Living", cex.main=0.8)
+boxplot(dane.2$Startups, col="lightblue", main="Startups", cex.main=0.8)
+boxplot(dane.2$Venture.Capital, col="lightblue", main="Venture.Capital", cex.main=0.8)
+boxplot(dane.2$Travel.Connectivity, col="lightblue", main="Travel.Connectivity", cex.main=0.8)
+boxplot(dane.2$Commute, col="lightblue", main="Commute", cex.main=0.8)
+boxplot(dane.2$Business.Freedom, col="lightblue", main="Business.Freedom", cexmain=0.8)
+boxplot(dane.2$Safety, col="lightblue", main="Safety", cex.main=0.8)
+boxplot(dane.2$Healthcare, col="lightblue", main="Healthcare", cex.main=0.8)
+boxplot(dane.2$Education, col="lightblue", main="Education", cex.main=0.8)
+boxplot(dane.2$Environmental.Quality, col="lightblue", main="Environmental.Quality", cex.main=0.8)
+boxplot(dane.2$Economy, col="lightblue", main="Economy", cex.main=0.8)
+boxplot(dane.2$Taxation, col="lightblue", main="Taxation", cex.main=0.8)
+boxplot(dane.2$Internet.Access, col="lightblue", main="Internet.Access", cex.main=0.8)
+boxplot(dane.2$Leisure...Culture, col="lightblue", main="Leisure...Culture", cex.main=0.8)
+boxplot(dane.2$Tolerance, col="lightblue", main="Tolerance", cex.main=0.8)
+boxplot(dane.2$Outdoors, col="lightblue", main="Outdoors", cex.main=0.8)
+```
+Wykresy pudełkowe na rysunku \ref{fig:boxploty_przed_standaryzacja} potwierdzają konieczność standaryzacji danych. Można zauważyć istotne różnice w rozrzucie oraz zakresie wartości poszczególnych zmiennych. Niektóre cechy charakteryzują się znacznie większą zmiennością niż pozostałe. \newline
+Wykresy pudełkowe po standaryzacji znajdują się na rysunku \ref{fig:boxploty_standaryzacja}. Wszystkie zmienne zostały sprowadzone do porównywalnej skali. Mediany większości cech znajdują się w pobliżu zera, a rozproszenie danych jest zbliżone.
+```{r boxploty_standaryzacja, fig.cap="Wykresy pudełkowe po standaryzacji", echo=FALSE, fig.pos="H", fig.align='center', fig.width=7, fig.height=7}
+
+# wykresy pudełkowe po standaryzacji
+par(mfrow=c(4,5), mar=c(4,3,2,1))
+dane_std <- as.data.frame(scale(dane.2[, ilosciowe]))
+boxplot(dane_std$Housing, col="orchid1", main="Housing", cex.main=0.8)
+boxplot(dane_std$Cost.of.Living, col="orchid1", main="Costs.of.Living", cex.main=0.8)
+boxplot(dane_std$Startups, col="orchid1", main="Startups", cex.main=0.8)
+boxplot(dane_std$Venture.Capital, col="orchid1", main="Venture.Capital", cex.main=0.8)
+boxplot(dane_std$Travel.Connectivity, col="orchid1", main="Travel.Connectivity", cex.main=0.8)
+boxplot(dane_std$Commute, col="orchid1", main="Commute", cex.main=0.8)
+boxplot(dane_std$Business.Freedom, col="orchid1", main="Business.Freedom", cex.main=0.8)
+boxplot(dane_std$Safety, col="orchid1", main="Safety", cex.main=0.8)
+boxplot(dane_std$Healthcare, col="orchid1", main="Healthcare", cex.main=0.8)
+boxplot(dane_std$Education, col="orchid1", main="Education", cex.main=0.8)
+boxplot(dane_std$Environmental.Quality, col="orchid1", main="Environmental.Quality", cex.main=0.8)
+boxplot(dane_std$Economy, col="orchid1", main="Economy", cex.main=0.8)
+boxplot(dane_std$Taxation, col="orchid1", main="Taxation", cex.main=0.8)
+boxplot(dane_std$Internet.Access, col="orchid1", main="Internet.Access", cex.main=0.8)
+boxplot(dane_std$Leisure...Culture, col="orchid1", main="Leisure...Culture", cex.main=0.8)
+boxplot(dane_std$Tolerance, col="orchid1", main="Tolerance", cex.main=0.8)
+boxplot(dane_std$Outdoors, col="orchid1", main="Outdoors", cex.main=0.8)
+```
+
+## podpunkt c: Wyznaczenie składowych gównych
+<!--
+Wyznacz składowe główne i porównaj ich rozrzut wykorzystując wykresy pudełkowe.
+
+Wskazówka: do wyznaczenia składowych można wykorzystać funkcję prcomp() 
+           lub princomp(). 
+
+Analizując wektory ładunków (loadings) dla kilku pierwszych składowych 
+(np. PC1, PC2 i PC3), sprawdź, które zmienne mają największy wkład 
+(największe wagi). Spróbuj zinterpretować otrzymane składowe.
+-->
+
+
+Wyznaczam składowe główne
+```{r skladowe_glowne, }
+# Wyznaczanie składowych głównych
+dane.pca <- prcomp(dane.2[, ilosciowe], center = TRUE, scale. = TRUE)
+```
+Wykresy pudełkowe dla pierwszych trzech składowych głównych znajdują się na rysunku \ref{fig:boxploty_skladowe}.
+```{r boxploty_skladowe, echo=FALSE, fig.height=3, fig.width=7}
+# porównanie rozrzutu składowych głównych za pomocą wykresów pudełkowych
+skladowe <- as.data.frame(dane.pca$x)
+boxplot(skladowe[,1:3],
+        col = c("orchid1", "lightblue", "lightgreen"),
+        main = "Rozrzut pierwszych 3 składowych głównych",
+        names = c("PC1", "PC2", "PC3"))
+
+
+```
+Na wykresach pudełkowych pierwszych trzech skłądowych głównych można zauwazyć, że mediany składowych głównych są bliskie zeru, co wynika z wcześniejszej standaryzacji danych. pierwsza składowa zawiera największą część zmienności danych, natomiast kolejne składowe wnoszą coraz mniejszą ilość informacji.
+
+Analizujemy wektory ładunków dla kilku pierwszych składowych głównych.
+```{r wektory_ladunkow}
+# wektory ładunków (loadings) dla PC1, PC2, PC3
+dane.pca$rotation[,1:3]
+```
+Wnioski:
+Pierwsza składowa główna (PC1) jest najsilniej związana ze zmiennymi: Education, Business.Freedom, Environmental.Quality, Housing, Healthcare oraz Internet.Access. Składowa ta opisuje ogólny poziom rozwoju społeczno-gospodarczego miasta, jakość życia oraz warunki funkcjonowania mieszkańców. Ujemne wagi dla Housing i Cost.of.Living wskazują, że wyższe koszty życia obniżają wartość tej składowej. \newline
+Druga składowa główna (PC2) jest związana głównie przez zmienne Startups, Venture.Capital, Leisure...Culture, Tolerance oraz Safety. Opisuje ona przeciwstawienie miast innowacyjnych i dynamicznych gospodarczo miastom oferującym większy komfort społeczny, bezpieczeństwo i tolerancję. \newline
+Trzecia składowa główna (PC3) Jest związana ze zmiennymi Commute, Safety, Cost.of.Living, Travel.Connectivity, Housing oraz Leisure...Culture. Opisuje codzienny komfort życia, dostępność komunikacyjną oraz warunki mieszkaniowe.
+
+
+
+## podpunkt d: Zmienność odpowiadająca poszczególnym składowym
+
+<!--
+Zbadaj, jaki procent wyjaśnionej wariancji (zmienności) odpowiada poszczególnym 
+składowym głównym. W szczególno±ci, odpowiedz na pytanie, ile składowych 
+głównych jest potrzebnych do wyjaśnienia: 
+
+a) 80% lub 
+b) 90% 
+
+całkowitej zmienności danych.
+
+-->
+
+```{r wariancje_skladowe}
+# wariancje odpowiadające poszczególnym składowym głównym
+wariancja<-dane.pca$sdev^2
+wariancja
+
+# frakcje wariancji
+wariancja_frakcja<-100*wariancja/sum(wariancja) #w procentach
+wariancja_frakcja
+
+# skumulowane wariancje
+skumulowana_wariancja <- cumsum(wariancja_frakcja) 
+skumulowana_wariancja
+```
+
+
+```{r skumulowana_wariancja_wykres, echo=FALSE, fig.width=7, fig.height=4}
+# wykres słupkowy skumulowanej wariancji z naniesionymi poziomem 80%
+# indeksy składowych
+pc_index <- 1:length(skumulowana_wariancja)
+
+
+barplot(skumulowana_wariancja, main="Skumulowana wariancja (w %)", names.arg=paste0("PC", pc_index), las=3, col="lightgreen")
+abline(h=80, col="magenta", lty=2, lwd=2)
+abline(h=90, col="darkblue", lty=2, lwd=2)
+legend("right", legend=c("80%","90%"), lwd=2, lty=2, col=c("magenta","darkblue"))
+
+```
+
+Aby zachować 80% informacji zawartych w danych należy pozostawić osiem pierwszych składowych głównych. Z kolei, dziesięć pierwszych składowych wyjaśniają 90% całkowitej zmienności.
+
+
+## podpunkt e: Wizualizacja danych wielowymiarowych
+Wykres rozrzutu 2D dla pierwszych dwóch składowych znajduje się na rysunku \ref{fig:wykres_2d} \newline
+Jest `r length(unique(UA_Continent))` kontynentów i `r length(unique(UA_Country)) ` państw
+```{r wykres_2d, fig.width=7, fig.height=6, echo=FALSE}
+# Kolory (mamy 6 etykiet kontynentów)
+UA_Continent <- as.factor(UA_Continent)
+kolory <- rainbow(length(unique(UA_Continent)))
+
+#wykres w przestrzeni (PC1,PC2)
+plot(dane.pca$x[,1], dane.pca$x[,2], pch=16,
+     col = kolory[as.numeric(as.factor(UA_Continent))], main="Wykres rozrzutu dla pierwszych dwóch składowych głównych", xlab="PC1", ylab="PC2")
+
+# Nanosimy tekst z nazwami miast
+text(
+  dane.pca$x[,1],
+  dane.pca$x[,2] + 0.2,
+  labels = gsub("_", "\\\\_", UA_Name),
+  cex = 0.3
+)
+
+# dodajemy legendę względem nazw kontynentów
+legend("bottomright",legend = levels(UA_Continent), pch=16, cex=0.7, col=kolory)
+
+
+idx_out <- order(abs(dane.pca$x[,1]) + abs(dane.pca$x[,2]), decreasing=TRUE)[1:10]
+UA_Name[idx_out]
+```
+Obiekty wykazują wyraźne tendencje do grupowania się, a grupy te są dość silnie skorelowane z przynależnością kontynentalną (co widać po kolorach punktów), choć nie są to grupy całkowicie odizolowane. \newline
+Miasta europejskie (zielone) i północnoamerykańskie (jasnoniebieskie) dominują w lewej części wykresu (ujemne wartości PC1). Świadczy to o tym, że te kraje mają podobny profil (np. wysoki poziom rozwoju gospodarczego, podobne koszty życia). \newline
+Miasta afrykańskie (czerwone), południowoamerykańskie (różowe) oraz duża część azjatyckich (żółte) układają się w prawej części wykresu (dodatnie wartości PC1). Wskazuje to na ich odrębność od miast zachodnich. \newline
+Widać również zróżnicowanie wewnątrz kontynentów. Na przykład Azja (żółte punkty) jest bardzo rozstrzelona – miasta takie jak Singapur czy Tokio znajdują się po lewej stronie (razem z Zachodem), podczas gdy miasta indyjskie są skrajnie po prawej stronie.
+
+Można zidentyfikować kilka wyraźnych grup na obrzeżach wykresu, które reprezentują skrajne profile w analizowanym zbiorze danych:
+\begin{itemize}
+\item Lewy dolny róg (niskie PC1, niskie PC2):  New York, San Francisco, Los Angeles, Chicago, London, Paris.Są to tzw. miasta globalne (Alpha cities) i największe metropolie finansowo-kulturalne świata.
+\item Lewy górny róg (niskie PC1, wysokie PC2): Zurych, Berno, Genewa (Szwajcaria) oraz miasta skandynawskie jak Aarhus.
+Te miasta zazwyczaj są wysoko w rankingach jakości życia. Cechują się wyjątkowym bezpieczeństwem, dobrą opieką zdrowotną, stabilnością, ale jednocześnie najwyższymi kosztami utrzymania na świecie.
+\item Prawy dolny róg (wysokie PC1, niskie PC2): Delhi, Mumbai, Bengaluru. Gigantyczne, gęsto zaludnione aglomeracje w Indiach.  Zazwyczaj oznaczają znacznie niższe koszty życia i inną strukturę wydatków, ale często borykają się z problemami takimi jak zanieczyszczenie środowiska czy braki infrastrukturalne w stosunku do populacji.
+\item Prawa strona / prawy górny róg (wysokie PC1, okolice zera lub wysokie PC2): Hawana, Managua, Lagos, Dar es Salaam, Caracas.
+Odstają znacząco od centrum wykresu, co sugeruje specyficzne uwarunkowania lokalne, np. inną siłę nabywczą, niższy poziom PKB per capita lub mniejszą stabilność gospodarczą w porównaniu do miast z lewej strony wykresu.
+\end{itemize}
+
+## podpunkt f: Korelacja zmiennych
+<!-- 
+Wykorzystując dwuwykres (ang. biplot), zbadaj czy występuje istotna korelacja 
+między poszczególnymi zmiennymi. Wnioski otrzymane na podstawie analizy 
+dwuwykresu porównaj z wnioskami opartymi na macierzy korelacji (funkcja cor()). 
+-->
+Dwuwykres znajduje się na rysunku \ref{fig:dwuwykres}
+```{r dwuwykres, fig.cap="Dwuwykres", fig.label="fig:dwuwykres",echo=FALSE, fig.width=7, fig.height=3}
+# dwuwykres (biplot) przy pomocy pakietu factoextra
+library(factoextra)
+library(corrplot)
+
+# # domyślne parametry
+# fviz_pca_biplot(dane.pca)
+# 
+# # usuwamy nazwy przypadków
+# fviz_pca_biplot(dane.pca, label="var")
+# 
+# # dodajemy kolory odpowiadające ustalonym grupom/klasom
+# fviz_pca_biplot(dane.pca, label="var", col.ind = UA_Continent)
+
+# dodajemy elipsy koncentracji
+fviz_pca_biplot(dane.pca, label="var", col.ind = UA_Continent, addEllipses = TRUE, labelsize=3)
+```
+Heatmapa macierzy korelacji znajduje się na rysunku \ref{fig:macierz_korelacji}
+```{r macierz_korelacji, results='asis', echo=FALSE, fig.cap="Heatmapa macierzy korelacji", fig.width=7, fig.height=3}
+library(corrplot)
+cor_matrix <- cor(dane.2[, sapply(dane.2, is.numeric)], use = "complete.obs")
+corrplot(cor_matrix, method = "color", type = "upper",
+         tl.cex = 0.5, main="Heatmapa macierzy korelacji")
+```
+1. Korelacje dodatnie
+\begin{itemize}
+\item Startups i Venture.Capital: Te dwie zmienne wykazują najsilniejszą dodatnią korelację na całym wykresie (bardzo ciemny niebieski kwadrat). Oznacza to, że środowiska z dużą liczbą startupów naturalnie przyciągają duży kapitał podwyższonego ryzyka (i odwrotnie).
+ \item Widoczny jest wyraźny niebieski klaster łączący zmienne takie jak Healthcare (Opieka zdrowotna), Education (Edukacja), Environmental.Quality (Jakość środowiska) oraz Safety (Bezpieczeństwo). Te wskaźniki rosną lub maleją wspólnie – obszary o dobrej edukacji mają zazwyczaj dobrą opiekę zdrowotną i czystsze środowisko.
+\item Zmienna Economy ma dodatnią korelację m.in. z Business.Freedom oraz usługami publicznymi. Podobnie Leisure...Culture (Czas wolny i kultura) mocno koreluje z Internet.Access (Dostępem do internetu).
+\end{itemize}
+
+2. Silne korelacje ujemne (odcienie czerwieni)
+\begin{itemize}
+\item Koszty życia (Cost.of.Living): Ta zmienna ma wyraźnie ujemną korelację z większością wskaźników rozwoju. Ciemnoczerwone i pomarańczowe pola pojawiają się na przecięciu z Startups, Venture.Capital, Economy, Internet.Access oraz Leisure...Culture. (W kontekście tego typu wskaźników miejskich, wysoki wynik w kategorii "Koszty życia" często oznacza ich niską przystępność, co tłumaczy ujemną korelację z rozwojem i dynamiką biznesową).
+\item Mieszkalnictwo (Housing): Podobnie jak koszty życia, zmienna ta wykazuje ujemną korelację (choć nieco słabszą, bardziej pomarańczową) z innowacyjnością (Startups, Venture.Capital) oraz kulturą (Leisure...Culture).
+\end{itemize}
+## podpunkt g
+Oryginalne wskaźniki w naturalny sposób ułożyły się w spójne grupy tematyczne. \newline
+Pierwsza składowa (PC1) opisuje ogólny rozwój społeczno-gospodarczy i jakość życia, natomiast druga (PC2) ukazuje kontrast pomiędzy miastami innowacyjnymi i dynamicznymi biznesowo (Startups, Venture Capital) a tymi, które oferują wyższy komfort społeczny, bezpieczeństwo i tolerancję. \newline
+Zaobserwowano rynkowy "kompromis": miasta charakteryzujące się najwyższym poziomem wolności gospodarczej i innowacyjności wykazują negatywną korelację z przystępnością cenową, co oznacza, że koszty życia są w nich wyższe. \newline
+Położenie geograficzne (kontynent) nie wpływa na wygląd wykresu rozrzutu, co oznacza, że obiekty nie dzielą się w naturalny sposób na grupy ze względu na swoją lokalizację. \newline  
+Aby wyjaśnić przeważającą część całkowitej wariancji (ok. 60-70%) i uchwycić najważniejsze zależności do stworzenia czytelnych wizualizacji, wystarczą zazwyczaj pierwsze dwie do trzech składowych głównych (PC1, PC2, PC3). \newline 
+Z wyliczeń wariancji skumulowanej wynika, że zachowanie 80% informacji zawartych w danych wymaga pozostawienia ośmiu pierwszych składowych. \newline  
+Aby wyjaśnić 90% całkowitej zmienności, potrzebnych jest dziesięć pierwszych składowych. \newline 
+Zastosowanie standaryzacji miało kluczowy i fundamentalny wpływ na otrzymane wnioski. Zmienne przed standaryzacją charakteryzowały się istotnymi różnicami w rozrzucie (wariancje wahały się od około 2.20 do 6.52) i zakresach wartości.  Gdyby zrezygnowano ze standaryzacji, algorytm PCA uznałby cechy o największym naturalnym rozrzucie liczbowym za najważniejsze. Poprawne przeprowadzenie tego procesu zrównało szanse wszystkich wskaźników. Dzięki temu uzyskane składowe główne faktycznie odzwierciedlają strukturę korelacji między zmiennymi, a nie różnice wynikające z jednostek miary.
+
+# Zadanie 3: Skalowanie wielowymiarowe (Multidimensional Scaling (MDS))
+    
+## Dane: titanic_train (R-pakiet titanic)
+Zbiór danych zawiera wybrane charakterystyki opisujące pasażerów Titanica 
+  (w tym m.in. takie zmienne jak: wiek, płeć, miejsce rozpoczęcia podróży 
+  czy klasa pasażerska) wraz z informacją czy dana osoba przeżyła katastrofę 
+  (zmienna Survived).
+  
+- Dokładniejszy opis danych: https://www.kaggle.com/c/titanic/data
+
+
+## podpunkt a : dane
+
+
+## podpunkt b : Przygotowanie danych
+<!--
+Zapoznaj się z opisem danych i wczytaj je do przestrzeni roboczej R. 
+Sprawdź czy wszystkie typy zmiennych zostały poprawnie przypisane i w razie 
+potrzeby wykonaj odpowiednią konwersję
+
+(Wskazówka: w tym celu można wykorzystać funkcje as.factor(), as.ordered() itp.).
+Następnie usuń z danych zmienne pełniące rolę identyfikatorów pasażerów 
+(takie jak PassengerId, Name, Ticket i Cabin). 
+
+Sprawdź również, czy w danych występują brakujące wartości.
+
+Uwaga: kolumnę Survived traktujemy jako zmienną grupującą i nie będziemy jej 
+       wykorzystywali do przeprowadzenia redukcji wymiaru, a jedynie na etapie 
+       interpretacji wyników.
+-->
+
+```{r dane_titanic}
+
+# dołączenie pakietu titanic
+library(titanic)
+
+
+# wczytanie danych titanic_train z tego pakietu
+dane.3<-titanic_train
+
+# konwersje typów cech
+dane.3$Survived <- factor(dane.3$Survived, levels=c(0,1), labels=c("No","Yes"))
+dane.3$Pclass<-factor(dane.3$Pclass, levels=c(1,2,3), ordered=TRUE)
+dane.3$Sex<-as.factor(dane.3$Sex)
+dane.3$Embarked<-as.factor(dane.3$Embarked)
+
+# Usuwamy niepotrzebne zmienne
+dane.3 <- dane.3[, -c(1,4,9,11)] #usuwam zmienne passagerID, Name, Ticket, Cabin
+
+#usuwam Nmed
+# czy w danych występują brakujące wartości?
+sum(is.na(dane.3))
+
+```
+```{r podzial_zmiennych_titanic, echo=FALSE, results='hide'}
+# Dzielimy zmienne na [jakosciowe] i [ilosciowe] 
+jakosciowe <- which(sapply(dane.3, is.factor))
+ilosciowe <- sapply(dane.3, is.numeric)
+tekstowe<-which(sapply(dane.3, is.character))
+```
+
+Zmienne ilościowe to:
+\begin{itemize}
+`r paste("\\item", gsub("_", "\\\\_", colnames(dane.3)[ilosciowe]), collapse = "\n")`
+\end{itemize}
+
+Zmienne tekstowe to:
+\begin{itemize}
+`r paste("\\item", gsub("_", "\\\\_", colnames(dane.3)[tekstowe]), collapse = "\n")`
+\end{itemize}
+Zmienne jakościowe to:
+\begin{itemize}
+`r paste("\\item", gsub("_", "\\\\_", colnames(dane.3)[tekstowe]), collapse = "\n")`
+\end{itemize}
+```{r dane_po_modyfikacji, echo=FALSE, results='hide'}
+str(dane.3)
+```
+
+Poszczególne cechy po modyfikacji danych to:
+\begin{itemize}
+\item \textbf{Survived} (factor) – informacja o przeżyciu pasażera; poziomy: \texttt{No}, \texttt{Yes}
+\item \textbf{Pclass} (ordered factor) – klasa pasażerska; poziomy uporządkowane: \texttt{1} $>$ \texttt{2} $>$ \texttt{3}
+\item \textbf{Sex} (factor) – płeć pasażera; poziomy: \texttt{female}, \texttt{male}
+\item \textbf{Age} (numeric) – wiek pasażera
+\item \textbf{SibSp} (integer) – liczba rodzeństwa / małżonków podróżujących wraz z pasażerem
+\item \textbf{Parch} (integer) – liczba rodziców / dzieci podróżujących wraz z pasażerem
+\item \textbf{Fare} (numeric) – cena biletu
+\item \textbf{Embarked} (factor) – port wejścia na pokład; poziomy: \texttt{C} (Cherbourg), \texttt{Q} (Queenstown), \texttt{S} (Southampton), oraz pusta wartość oznaczająca brak danych
+\end{itemize}
+
+
+## podpunkt c : Redukcja wymiaru na bazie MDS
+<!--
+Dla przygotowanych w punkcie b) danych wyznacz (z pominięciem zmiennej Survived)
+macierz odmienności (ang. dissimilarity matrix) i zastosuj wybrany wariant 
+skalowania wielowymiarowego (tj. skalowanie metryczne lub niemetryczne). 
+
+Jako wymiar docelowej przestrzeni przyjmij d = 2 lub 3. 
+
+Zbadaj jakość otrzymanego odwzorowania, wykorzystując w tym celu 
+diagram Sheparda.
+
+-->
+Heatmapa macierzy odmienności znajduje się na rysunku  \ref{fig:macierz_odmiennosci}
+```{r macierz_odmienności, fig.cap="Heatmapa macierzy odmienności", fig.width=7, fig.height=3}
+library(cluster)
+
+# usuwamy Survived
+data.mds <- subset(dane.3, select = -c(Survived))
+
+# macierz odmienności (Gower)
+dissimilarities <- daisy(data.mds, metric = "gower")
+dis.matrix <- as.matrix(dissimilarities)
+heatmap(dis.matrix, symm=TRUE, main="Heatmapa macierzy odmienności")
+
+```
+Diagram_Sheparda dla d=2 i d=3 znajduje się na rysunku \ref{diagram_Sheparda}
+```{r diagram_Sheparda, fig.cap="Diagram Sheparda dla d=2 i d=3", fig.width=7, fig.height=3, echo=FALSE}
+# MDS (klasyczne skalowanie)
+mds.k2 <- cmdscale(dis.matrix, k = 2)
+
+# odległości w nowej przestrzeni
+dist.mds.k2 <- dist(mds.k2)
+dist.mds.k2 <- as.matrix(dist.mds.k2)
+
+# STRESS
+STRESS <- sum((dis.matrix - dist.mds.k2)^2)
+STRESS
+
+d.max <- 9
+stress.vec <- numeric(d.max)
+
+par(mfrow = c(1,2))
+
+for (d in 2:3) {
+
+  mds.k <- cmdscale(dis.matrix, k = d)
+  dist.mds.k <- as.matrix(dist(mds.k))
+
+  STRESS <- sum((dis.matrix - dist.mds.k)^2)
+  stress.vec[d] <- STRESS
+
+  plot(dis.matrix, dist.mds.k,
+       main = paste0("d = ", d, "\nSTRESS = ", round(STRESS, 3)),
+       xlab = "original",
+       ylab = "MDS",
+       cex = 0.4, col="purple")
+
+  abline(0, 1, col = "red", lty = 2)
+  grid()
+}
+```
+Punkty na wykresie wyraźnie układają się wzdłuż prostej $y=x$. Oznacza to, że zastosowany algorytm redukcji wymiarów skutecznie zachował ogólną zależność między oryginalnymi odległościami (wyliczonymi za pomocą metryki Gowera) a nowymi odległościami w zredukowanej przestrzeni. Widoczne na diagramie pewne rozproszenie punktów wokół przekątnej świadczy o częściowej utracie informacji. Jest to wynik rzutowania złożonych danych wielowymiarowych na płaszczyznę dwuwymiarową. Mimo tego zniekształcenia, wynik tego odwzorowania jest zadowalający.Zwiększenie liczby wymiarów (z d=2 na d=3) skutkuje tym, że punkty na diagramie znajdują się jeszcze bliżej linii $y=x$. Oznacza to, że trójwymiarowa reprezentacja danych wiąże się z mniejszą utratą informacji i dokładniejszym odzwierciedleniem pierwotnych odległości między analizowanymi obserwacjami.
+Na diagramie Sheparda punkty układają się wzdłuż prostej y=x, co wskazuje na zachowanie ogólnej zależności pomiędzy odległościami oryginalnymi a odległościami po redukcji wymiaru. Widoczne jest pewne rozproszenie punktów wokół przekątnej, co oznacza częściową utratę informacji wynikającą z odwzorowania danych wielowymiarowych do przestrzeni dwuwymiarowej.
+```{r stress_vs_dimension, echo=FALSE, results='hide'}
+# par(mfrow = c(1,1))
+# plot(1:d.max, stress.vec,
+#      type = "b",
+#      pch = 19,
+#      lwd = 2,
+#      xlab = "dimension",
+#      ylab = "STRESS",
+#      main = "STRESS vs dimension", col="purple")
+# 
+# grid()
+
+```
+
+
+
+
+## podpunkt d : Wizualizacja danych
+<!--
+Konstruując odpowiednie wykresy rozrzutu (2D lub 3D), przedstaw graficznie 
+wyniki redukcji wymiaru. Wykorzystując różne kolory, zaznacz przynależność
+poszczególnych jednostek do grup odpowiadających wartościom zmiennej Survived 
+(tj. Survived==0 i Survived==1). 
+
+Zinterpretuj otrzymane wyniki. 
+
+Czy widoczny jest podział obiektów na grupy (skupiska)? 
+
+Czy i w jakim stopniu jest on zgodny z informacją dot. przeżycia katastrofy?
+
+Czy na wykresie widoczne są obserwacje nietypowe (odstające)?
+
+Skonstruuj również analogiczne wykresy rozrzutu (2D lub 3D), zaznaczając 
+tym razem różnymi kolorami (lub symbolami) wartości (poziomy) zmiennej Sex 
+oraz Pclass. 
+
+Czy w tym przypadku widoczne na wykresie grupy (skupiska) są powiązane 
+z wartościami tych zmiennych?
+
+-->
+Wyniki redukcji wymiarów z uwzględnieniem zmiennej Survived, Sex oraz PClass znajdują się odpowiednio na rysunkach \ref{fig:MDS_Survived}, \ref{fig:MDS_Sex} i \ref{fig:MDS_PClass}
+```{r MDS_Survived, fig.cap="Wykres rozrzutu wyników redukcji wymiarów z uwzględnieniem zmiennej Survived", fig.width=7, fig.height=3, echo=FALSE}
+
+cols <- ifelse(dane.3$Survived=="Yes","magenta","yellow")
+
+plot(mds.k2[,1], mds.k2[,2],
+     col=cols, pch=19,
+     xlab="MDS1", ylab="MDS2",
+     main="MDS - Survived")
+
+legend("topright",
+       legend=c("No","Yes"),
+       col=c("yellow","magenta"),
+       pch=19)
+
+```
+Na wykresie rozrzutu po redukcji wymiarów można zaobserwować tendencję do tworzenia się zgrupowań. Punkty nie są rozproszone całkowicie równomiernie, lecz wyraźnie formują gęstsze klastry, co dowodzi, że w zbiorze danych występują grupy pasażerów o bardzo zbliżonych do siebie charakterystykach. \newline
+Zgodność ze zmienną Survived jest widoczna, ale jedynie w umiarkowanym stopniu. Da się zauważyć rejony wykresu, w których przeważa jeden z kolorów, ale w wielu miejscach klastry te nie są od siebie odizolowane i punkty reprezentujące osoby ocalałe oraz ofiary silnie się ze sobą mieszają. Oznacza to, że samo przeżycie katastrofy nie było wyłącznym czynnikiem kształtującym podobieństwa między pasażerami w zredukowanej przestrzeni wielowymiarowej. \newline
+
+```{r MDS_sex, fog.cap="Wykres rozrzutu wyników redukcji wymiarów z uwzględnieniem zmiennej Sex", fig.width=7, fig.height=3, echo=FALSE}
+cols <- ifelse(dane.3$Sex=="female","purple","green")
+
+plot(mds.k2[,1], mds.k2[,2],
+     col=cols, pch=19,
+     main="MDS - Sex")
+
+legend("topright",
+       legend=c("female","male"),
+       col=c("purple","green"),
+       pch=19)
+```
+Na wykresie bardzo wyraźnie widać podział obserwacji na odseparowane od siebie grupy. Punkty tworzą wyraźne, gęste zagęszczenia. \newline
+tworzone skupiska są w bardzo dużym stopniu zgodne z płcią pasażerów. Odpowiednie kolory wyraźnie rozdzielają się na odrębne klastry (jeden dominujący dla kobiet, drugi dla mężczyzn). Świadczy to o tym, że płeć była kluczowym czynnikiem mocno różnicującym charakterystykę pasażerów w analizowanym zbiorze danych i determinującym ich pozycję w zredukowanej przestrzeni. \newline
+Wokół głównych, gęstych skupisk dla danej płci można zauważyć pojedyncze, rozproszone punkty.
+
+```{r MDS_Pclass, fig.cap="Wykres rozrzutu wyników redukcji wymiarów z uwzględnieniem zmiennej PClass",fig.width=7, fig.height=3, echo=FALSE}
+cols <- c("orange","blue","violet")[dane.3$Pclass]
+
+plot(mds.k2[,1], mds.k2[,2],
+     col=cols, pch=19,
+     main="MDS - Pclass")
+
+legend("topright",
+       legend=c("1 klasa","2 klasa","3 klasa"),
+       col=c("orange","blue","violet"),
+       pch=19)
+```
+ Podobnie jak w poprzednich przypadkach, punkty nie są rozłożone chaotycznie, lecz organizują się w zauważalne skupiska. \newline
+ Widać bardzo silne powiązanie utworzonych klastrów ze zmienną Pclass. Poszczególne kolory oznaczające pierwszą, drugą i trzecią klasę układają się w oddzielnych, dość spójnych obszarach wykresu. Potwierdza to, że status społeczno-ekonomiczny pasażerów (odzwierciedlony w klasie biletu) miał wpływ na ich ogólne podobieństwo wielowymiarowe. \newline
+Mimo wyraźnego grupowania w obrębie poszczególnych klas, występują obserwacje znacznie oddalone od centrów swoich skupisk, a czasami wręcz leżące bliżej innej klasy. Oznacza to obecność pasażerów nietypowych dla swojej grupy.
+
+
+
+
+
+
+
+
+  

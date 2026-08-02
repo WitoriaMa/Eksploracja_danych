@@ -1,0 +1,1222 @@
+---
+title: "Szablon raportu"
+author: "Wiktoria Maciuszczak,   album 287348"
+date: "2026-03-18"
+output:
+  pdf_document: null
+  toc: true
+  fig_caption: true
+  fig_width: 5
+  fig_height: 4
+  number_sections: true
+  html_document:
+    df_print: paged
+header-includes:
+- \usepackage[OT4]{polski}
+- \usepackage[utf8]{inputenc}
+- \usepackage{graphicx}
+- \usepackage{float}
+subtitle: Eksploracja danych
+fontsize: 12pt
+---
+
+
+
+  
+\newcommand{\kb}[1]{\textcolor{blue}{#1}}
+    
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(warning = FALSE, message = FALSE) 
+knitr::opts_chunk$set(fig.pos = "H", out.extra = "", fig.align = "center")
+    
+library(xtable) # do tworzenia tabel texowych w pdf
+library(e1071) # pakiet do m.in. wyznaczania skośności i kurtozy
+library(dplyr) # do pracy na ramkach danych
+library(ggplot2) #do rysowania wykresów 
+```
+    
+    
+# Etap 1: Przygotowanie danych. Podstawowe informacje o danych.
+    
+## Podpunkt (a)
+    
+Wczytujemy dane z pliku *WA_Fn-UseC_-Telco-Customer-Churn.csv*.
+    
+```{r wczytanie danych}
+    
+# wczytanie danych z pliku csv
+dane <- read.csv(file="WA_Fn-UseC_-Telco-Customer-Churn.csv", stringsAsFactors = TRUE)
+
+#sprawdzam typy danych
+str(dane)
+# dołączanie zmiennych
+attach(dane)
+```
+\textbf{SeniorCitizen} to zmienna jakościowa. Zmieniam ją na factor
+```{r}
+dane$SeniorCitizen <- as.factor(dane$SeniorCitizen)
+```
+
+
+## Podpunkt (b)
+
+**Jaki jest rozmiar danych (liczba przypadków i cech)?**
+      
+Liczba cech wynosi `r ncol(dane)` a liczba rekordów wynosi `r nrow(dane)`
+    
+Poszczególne cechy to :
+
+\begin{itemize}
+\item \textbf{customerID} (factor; 7043 unikalnych poziomów) – unikalny identyfikator klienta
+\item \textbf{gender} (factor; 2 poziomy: Female/Male) – płeć klienta
+\item \textbf{SeniorCitizen} (factor; 2 poziomy: 0/1) – informacja czy klient jest emerytem (0–nie, 1–tak)
+\item \textbf{Partner} (factor; 2 poziomy: No/Yes) – czy klient posiada partnera
+\item \textbf{Dependents} (factor; 2 poziomy: No/Yes) – czy klient kogoś utrzymuje
+\item \textbf{tenure} (int; zakres: 0–72) – liczba miesięcy korzystania z usług
+\item \textbf{PhoneService} (factor; 2 poziomy: No/Yes) – czy klient posiada usługę telefoniczną
+\item \textbf{MultipleLines} (factor; 3 poziomy: No, No phone service, Yes) – czy klient posiada wiele linii telefonicznych
+\item \textbf{InternetService} (factor; 3 poziomy: DSL, Fiber optic, No) – typ usługi internetowej
+\item \textbf{OnlineSecurity} (factor; 3 poziomy: No, No internet service, Yes) – czy klient posiada usługę bezpieczeństwa online
+\item \textbf{OnlineBackup} (factor; 3 poziomy: No, No internet service, Yes) – czy klient posiada usługę kopii zapasowych online
+\item \textbf{DeviceProtection} (factor; 3 poziomy: No, No internet service, Yes) – czy klient posiada ochronę urządzeń
+\item \textbf{TechSupport} (factor; 3 poziomy: No, No internet service, Yes) - czy klient posiada wsparcie techniczne
+\item \textbf{StreamingTV} (factor; 3 poziomy: No, No internet service, Yes) – czy klient korzysta z usługi telewizji strumieniowej
+\item \textbf{StreamingMovies} (factor; 3 poziomy: No, No internet service, Yes) – czy klient korzysta z usługi filmów strumieniowych
+\item \textbf{Contract} (factor; 3 poziomy: Month-to-month, One year, Two year) – typ umowy
+\item \textbf{PaperlessBilling} (factor; 2 poziomy: No/Yes) – czy klient korzysta z elektronicznych rachunków
+\item \textbf{PaymentMethod} (factor; 4 poziomy: Bank transfer (automatic), Credit card (automatic), Electronic check, Mailed check) – metoda płatności
+\item \textbf{MonthlyCharges} (numeric) – miesięczna opłata za usługi
+\item \textbf{TotalCharges} (numeric) – całkowity koszt poniesiony przez klienta
+\item \textbf{Churn} (factor; 2 poziomy: No/Yes) – zmienna docelowa; informacja czy klient zrezygnował z usług
+\end{itemize}
+    
+      
+    
+**Jakie są typy poszczególnych cech?**
+      
+```{r}
+# Dzielimy zmienne na [jakosciowe] i [ilosciowe] 
+jakosciowe <- which(sapply(dane, is.factor))
+ilosciowe <- which(sapply(dane, is.numeric))
+```
+    
+Zmienne ilościowe to:
+\begin{itemize}
+`r paste("\\item", colnames(dane)[ilosciowe], collapse = "\n")`
+\end{itemize}
+
+Zmienne jakościowe to:
+\begin{itemize}
+`r paste("\\item", colnames(dane)[jakosciowe], collapse = "\n")`
+\end{itemize}
+    
+    
+    
+    
+**Czy wszystkie cechy występujące w danych będą przydatne w analizie? W szczególności: czy w danych występuje cecha(y), które pełnią rolę identyfikatorów klientów? Jeżeli tak, to  wskaż te cechy i usuń je przed dalszą analizą.**
+      
+```{r}
+# Sprawdzamy liczbę poziomów dla cechy customerID
+length(unique(customerID))==nrow(dane)
+```
+    
+Zmienna \textbf{customer ID} pełni zatem rolę identyfikatora klientów (liczba unikalnych wartości zmiennej jest równa liczbie 
+obserwacji(rekordów)), więc ją usuwamy.
+    
+```{r}
+# usuwamy cechę customer ID
+dane<-dane[,-1]
+
+```
+    
+    
+    
+    
+    
+**
+Czy w danych występują brakujące obserwacje? Jeżeli tak, to jak są 
+one kodowane?
+**
+      
+```{r}
+# liczbe brakujacych obserwacji 
+sum(is.na(dane))
+
+# połozenie brakujacych obserweacji 
+which(is.na(dane), arr.ind = TRUE)
+```
+    
+Informacja na temat braków danych (numery wierszy i nazwy cech) są podane 
+w tabeli \ref{tab.na.dane}.
+    
+```{r Braki danych, echo=FALSE, results='asis'}
+tab.na <- which(is.na(dane), arr.ind = TRUE)
+tab.na[,2] <- colnames(dane)[tab.na[,2]]
+
+colnames(tab.na) <- c("Wiersz","Cecha")
+rownames(tab.na) <- NULL
+
+xtab.na <- xtable(tab.na,
+                  caption = "Braki w danych.",
+                  label = "tab.na.dane")
+print(xtab.na,
+      type="latex",
+      table.placement = "H",
+      comment=FALSE,
+      include.rownames=FALSE)
+```
+Liczba braków wynosi `r sum(is.na(dane))`. Występują one wyłącznie w zmiennej \textbf{TotalCharges}, co przedstawiono w tabeli \ref{tab.na.dane}
+    
+```{r}
+# usuwamy wiersze zawierajace NA
+dane2<-na.omit(dane)
+# ponownie dołączamy zmienne
+attach(dane2)
+```
+    
+**Czy w danych występują nietypowe wartości (np. niestandardowe kodowanie 
+                                                 brakujących obserwacji)?**
+      
+```{r, echo=FALSE, results='hide' }
+# Sprawdzamy wartośći przyjmowane przez cechę poleceniem unique
+# oraz liczbę poziomów poleceniem levels
+lapply(dane2[,sapply(dane2, is.factor)], function(x) {
+  list(
+    unique = unique(x),
+    levels = levels(x)
+  )
+})
+```
+```{r}
+# Sprawdzamy wartośći przyjmowane przez cechę poleceniem unique
+# oraz liczbę poziomów poleceniem levels
+unique(MultipleLines)
+levels(MultipleLines)
+unique(OnlineSecurity)
+levels(OnlineSecurity)
+unique(OnlineBackup)
+levels(OnlineBackup)
+unique(DeviceProtection)
+levels(DeviceProtection)
+unique(TechSupport)
+levels(TechSupport)
+unique(StreamingTV)
+levels(StreamingTV)
+unique(StreamingMovies)
+levels(StreamingMovies)
+
+```
+
+\textbf{Wniosek}:
+W danych występują nietypowe sposoby kodowania wartości, które mogą pełnić rolę ukrytych braków danych.
+W kolumnie MultipleLines "No phone service" oznacza brak usługi telefonicznej. Z kolei w kolumnach OnlineSecurity, OnlineBackup, DeviceProtection, TechSupport, StreamingTV oraz StreamingMovies  brak usługi internetowej oznaczony jest jako "No internet service".
+Nie są to typowe wartości "NA", ale powinnniśmy to uwzględnić w dalszej analizie.
+
+# Etap 2: Analiza opisowa - wskaźniki sumaryczne i wykresy
+
+## Podpunkt (a)
+    
+**
+Wyznacz podstawowe wskaźniki sumaryczne (miary położenia i rozproszenia) 
+dla poszczególnych cech/zmiennych.
+**
+      
+Wartości miar położenia, rozproszenia oraz koncentracji i asymetrii dla zmiennej \textbf{MonthlyCharges} można znaleźć w Tabelach: \ref{tab:tab1}, \ref{tab:tab4} oraz \ref{tab:tab7}, dla zmiennej \textbf{tenure} w Tabelach \ref{tab:tab2}, \ref{tab:tab5}, \ref{tab:tab8},a dla zmiennej \textbf{TotalCharges} w \ref{tab:tab3}, \ref{tab:tab6} i \ref{tab:tab9}
+    
+```{r, miary_polozenia, echo=FALSE, results='asis'}
+# miary położenia
+df1 <- t(as.matrix(summary(MonthlyCharges)))
+rownames(df1) <- c("MonthlyCharges")
+tab1 <- xtable(df1,
+               caption="Miary położenia dla zmiennej MonthlyCharges",
+               label="tab:tab1")
+print(tab1, comment=FALSE,table.placement = "H")
+
+df2 <- t(as.matrix(summary(tenure)))
+rownames(df2) <- c("tenure")
+tab2 <- xtable(df2,
+               caption=("Miary położenia dla zmiennej tenure"),
+               label="tab:tab2")
+print(tab2, comment=FALSE,table.placement = "H")
+
+df3<- t(as.matrix(summary(TotalCharges)))
+rownames(df3)<-c("TotalCharges")
+tab3<-xtable(df3,
+             caption=("Miary położenia dla zmiennej TotalCharges"),
+             label="tab:tab3")
+print(tab3, comment=FALSE,table.placement = "H")
+
+```
+    
+    
+```{r, miary_rozproszenia, echo=FALSE, results='asis'}
+df4 <- matrix(c(sd(MonthlyCharges),
+                var(MonthlyCharges),
+                IQR(MonthlyCharges),
+                max(MonthlyCharges)-min(MonthlyCharges)),
+              nrow=1, ncol=4)
+colnames(df4) <- c("odchylenie standardowe", "wariancja", "rozstęp miedzykwartylowy", "rozstęp")
+rownames(df4) <- c("MonthlyCharges")
+tab4 <- xtable(df4,
+               caption="Miary rozproszenia dla zmiennej MonthlyCharges",
+               label="tab:tab4")
+print(tab4, comment=FALSE,table.placement = "H")
+
+df5 <- matrix(c(sd(tenure),
+                var(tenure),
+                IQR(tenure),
+                max(tenure)-min(tenure)),
+              nrow=1, ncol=4)
+colnames(df5) <- c("odchylenie standardowe", "wariancja","rozstęp miedzykwartylowy", "rozstęp")
+rownames(df5) <- c("tenure")
+tab5 <- xtable(df5,
+               caption="Miary rozproszenia dla zmiennej tenure",
+               label="tab:tab5")
+print(tab5, comment=FALSE,table.placement = "H")
+
+df6 <- matrix(c(sd(TotalCharges, na.rm=TRUE),
+                var(TotalCharges, na.rm=TRUE),
+                IQR(TotalCharges, na.rm=TRUE),
+                max(TotalCharges)-min(TotalCharges)),
+              nrow=1, ncol=4)
+colnames(df6) <- c("odchylenie standardowe", "wariancja", "rozstęp miedzykwartylowy", "rozstęp")
+rownames(df6) <- c("TotalCharges")
+tab6 <- xtable(df6,
+               caption="Miary rozproszenia dla zmiennej TotalCharges",
+               label="tab:tab6")
+print(tab6, comment=FALSE,table.placement = "H")
+
+```
+    
+    
+```{r, miary_koncentracji_i_asymetrii, echo=FALSE, results='asis'}
+library(e1071)
+    
+df7 <- data.frame(skew = skewness(MonthlyCharges),
+                      curt = kurtosis(MonthlyCharges))
+names(df7) <- c("skośność", "kurtoza")
+rownames(df7) <- c("MonthlyCharges")
+tab7 <- xtable(df7,
+               caption="Miary koncentracji i asymetrii dla zmiennej MonthlyCharges",
+                label="tab:tab7")
+print(tab7, comment=FALSE,table.placement = "H")
+
+df8 <- data.frame(skew = skewness(tenure),
+                      curt = kurtosis(tenure))
+names(df8) <- c("skośność", "kurtoza")
+rownames(df8) <- c("tenure")
+tab8 <- xtable(df8,
+               caption="Miary koncentracji i asymetrii dla zmiennej tenure",
+                label="tab:tab8")
+print(tab8, comment=FALSE,table.placement = "H")
+
+df9 <- data.frame(skew = skewness(TotalCharges),
+                      curt = kurtosis(TotalCharges))
+names(df9) <- c("skośność", "kurtoza")
+rownames(df9) <- c("tenure")
+tab9 <- xtable(df9,
+               caption="Miary koncentracji i asymetrii dla zmiennej TotalChages",
+                label="tab:tab9")
+print(tab9, comment=FALSE,table.placement = "H")
+```
+    
+
+    
+## Podpunkt (b)
+    
+**
+Zilustruj rozkład poszczególnych cech/zmiennych za pomocą odpowiednich wykresów
+(wykresy słupkowe, histogramy, wykresy pudełkowe itp.).
+**
+      
+Zaczynamy od wykresów dla zmiennych ilościowych\textbf{`r colnames(dane)[ilosciowe]`}
+```{r, zmienne_ilosciowe, echo=FALSE, fig.cap="Histogramy i boxploty dla zmiennych jakościowych", fig.width=7, fig.height=6}
+# histogramy i pudełkowe
+par(mfrow=c(3,2), mar=c(4,4,2,1))
+hist(dane2$tenure, col="lightblue", border="darkblue", xlab="Liczba miesięcy", ylab="Liczba klientów", main="Histogram dla zmiennej tenure", breaks="Sturges")
+grid()
+boxplot(dane2$tenure, col="lightblue", main="Boxplot zmiennej tenure", ylab="Liczba miesięcy", border="darkblue")
+
+hist(dane2$MonthlyCharges, col="lightgreen", border="darkgreen", breaks="Sturges", xlab="Miesięczne opłaty", ylab="Liczba klientów", main="Histogram dla zmiennej MonthlyCharges")
+grid()
+boxplot(dane2$MonthlyCharges, col="lightgreen", main="Boxplot dla zmiennej MonthlyCharges", ylab="Miesięczne opłaty", border="darkgreen")
+
+hist(dane2$TotalCharges, col="darkorchid1", border="darkorchid4", breaks="Sturges", xlab="Całkowite opłaty", ylab="Liczba klientów", main="Histogram dla zmiennej TotalCharges")
+grid()
+boxplot(dane2$TotalCharges, col="darkorchid1", main="Boxplot dla zmiennej TotalCharges", ylab="Całkowite opłaty", border="darkorchid4")
+
+```
+```{r, echo=FALSE, fig.cap="Violin plot dla zmiennych ilościowych", fig.width=6,  fig.height=7}
+p1<-ggplot(dane2, aes(x = "", y = tenure)) +
+  geom_violin(fill="lightblue", width=0.5) +
+  labs(title="Violin plot dla zmiennej tenure",
+       y="Liczba miesięcy", x="") +
+  theme_minimal()
+p2<-ggplot(dane2, aes(x = "", y = MonthlyCharges)) +
+  geom_violin(fill="lightgreen", width=0.5) +
+  labs(title="Violin plot dla zmiennej MonthlyCharges",
+       y="Miesięczne opłaty", x="") +
+  theme_minimal()
+p3<-ggplot(dane2, aes(x = "", y = TotalCharges)) +
+  geom_violin(fill="darkorchid1", width=0.5) +
+  labs(title="Violin plot dla zmiennej TotalCharges",
+       y="Całkowite opłaty", x="") +
+  theme_minimal()
+library(gridExtra)
+grid.arrange(p1, p2, p3, ncol=1)
+```
+
+
+Liczności dla cech SeniorCitizen, gender, PhoneService, OnlineSecurity, OnlineBackup, DeviceProtection, TechSupport, PaymentMethod znajdują się odpowiednio w tabelach: \ref{tab:SeniorCitizen}, \ref{tab:gender}, \ref{tab:phone_service}, \ref{tab:online_security}, \ref{tab:online_backup}, \ref{tab:device_protection}, \ref{tab:tech_support}, \ref{tab:payment_method}
+
+```{r, echo=FALSE, zmienne_jakosciowe_tabele_licznosci, results='asis'}
+tab.seniorcitizen<-table(SeniorCitizen)
+xtab.seniorcitizen<-xtable(tab.seniorcitizen, caption="Tabela liczności dla cechy SeniorCitizen", label="tab:SeniorCitizen")
+print(xtab.seniorcitizen, table.placement="H", comment=FALSE)
+
+
+tab.gender <- table(gender)
+xtab.gender <- xtable(tab.gender, caption = "Tabela liczności dla cechy gender.", label = "tab:gender")
+print(xtab.gender, table.placement = "H", comment=FALSE)
+# 
+# tab.partner <- table(Partner)
+# xtab.partner <- xtable(tab.partner, caption = "Tabela liczności dla cechy Partner.", label = "tab:partner")
+# print(xtab.partner, table.placement = "H", comment=FALSE)
+
+# tab.dependents <- table(Dependents)
+# xtab.dependents <- xtable(tab.dependents, caption = "Tabela liczności dla cechy Dependents.", label = "tab:dependents")
+# print(xtab.dependents, table.placement = "H", comment=FALSE)
+
+tab.phone_service <- table(PhoneService)
+xtab.phone_service <- xtable(tab.phone_service, caption = "Tabela liczności dla cechy PhoneService.", label = "tab:phone_service")
+print(xtab.phone_service, table.placement = "H", comment=FALSE)
+
+# tab.multiple_lines <- table(MultipleLines)
+# xtab.multiple_lines <- xtable(tab.multiple_lines, caption = "Tabela liczności dla cechy MultipleLines.", label = "tab:multiple_lines")
+# print(xtab.multiple_lines, table.placement = "H", comment=FALSE)
+
+# tab.internet_service <- table(InternetService)
+# xtab.internet_service <- xtable(tab.internet_service, caption = "Tabela liczności dla cechy InternetService.", label = "tab:internet_service")
+# print(xtab.internet_service, table.placement = "H", comment=FALSE)
+
+tab.online_security <- table(OnlineSecurity)
+xtab.online_security <- xtable(tab.online_security, caption = "Tabela liczności dla cechy OnlineSecurity.", label = "tab:online_security")
+print(xtab.online_security, table.placement = "H", comment=FALSE)
+
+tab.online_backup <- table(OnlineBackup)
+xtab.online_backup <- xtable(tab.online_backup, caption = "Tabela liczności dla cechy OnlineBackup.", label = "tab:online_backup")
+print(xtab.online_backup, table.placement = "H", comment=FALSE)
+
+tab.device_protection <- table(DeviceProtection)
+xtab.device_protection <- xtable(tab.device_protection, caption = "Tabela liczności dla cechy DeviceProtection.", label = "tab:device_protection")
+print(xtab.device_protection, table.placement = "H", comment=FALSE)
+
+tab.tech_support <- table(TechSupport)
+xtab.tech_support <- xtable(tab.tech_support, caption = "Tabela liczności dla cechy TechSupport.", label = "tab:tech_support")
+print(xtab.tech_support, table.placement = "H", comment=FALSE)
+# 
+# tab.streaming_tv <- table(StreamingTV)
+# xtab.streaming_tv <- xtable(tab.streaming_tv, caption = "Tabela liczności dla cechy StreamingTV.", label = "tab:streaming_tv")
+# print(xtab.streaming_tv, table.placement = "H", comment=FALSE)
+
+# tab.streaming_movies <- table(StreamingMovies)
+# xtab.streaming_movies <- xtable(tab.streaming_movies, caption = "Tabela liczności dla cechy StreamingMovies.", label = "tab:streaming_movies")
+# print(xtab.streaming_movies, table.placement = "H", comment=FALSE)
+
+# tab.contract <- table(Contract)
+# xtab.contract <- xtable(tab.contract, caption = "Tabela liczności dla cechy Contract.", label = "tab:contract")
+# print(xtab.contract, table.placement = "H", comment=FALSE)
+
+# tab.paperless_billing <- table(PaperlessBilling)
+# xtab.paperless_billing <- xtable(tab.paperless_billing, caption = "Tabela liczności dla cechy PaperlessBilling.", label = "tab:paperless_billing")
+# print(xtab.paperless_billing, table.placement = "H", comment=FALSE)
+
+tab.payment_method <- table(PaymentMethod)
+xtab.payment_method <- xtable(tab.payment_method, caption = "Tabela liczności dla cechy PaymentMethod.", label = "tab:payment_method")
+print(xtab.payment_method, table.placement = "H", comment=FALSE)
+
+# tab.churn <- table(Churn)
+# xtab.churn <- xtable(tab.churn, caption = "Tabela liczności dla cechy Churn.", label = "tab:churn")
+# print(xtab.churn, table.placement = "H", comment=FALSE)
+
+
+```
+
+
+A teraz wykresy dla dla poszczególnych zmiennych jakościowych.
+```{r, zmienne_jakosciowe, echo=FALSE, fig.cap=c("Wykresy dla zmiennej SeniorCitizen", "Wykresy dla zmiennej gender", "Wykresy dla zmiennej PhoneService", "Wykresy dla zmiennej PaymentMethod", "Wykresy dla zmiennej OnlineSecurity", "Wykresy dla zmiennej OnlineBackup", "Wykresy dla zmiennej DeviceProtection", "Wykresy dla zmiennej TechSupport"), fig.height=3.5, fig.width=6}
+par(mfrow=c(1,2), mar=c(5,4,8,1))
+par(cex.main=0.8)
+par(cex=0.8)
+col_2=c("skyblue", "orchid1")
+col_3=c("skyblue", "orchid1", "lightgreen")
+col_4=c("skyblue", "orchid1", "lightgreen", "purple")
+
+#SeniorCitizen
+barplot(tab.seniorcitizen, col=col_2, main="Histogram dla zmiennej SeniorCitizen", ylab="Liczba klientów", xlab="SeniorCitizen")
+
+labels_seniorcitizen <- paste(names(tab.seniorcitizen), "\n", round(100*tab.seniorcitizen/sum(tab.seniorcitizen), 1), "%")
+pie(tab.seniorcitizen, labels=labels_seniorcitizen, col = col_2, main = "Wykres kołowy dla zmiennej SeniorCitizen")
+
+
+# #contract
+# barplot(tab.contract, col=col_3, main="Histiogram dla zmiennej Contract", ylab="Liczba klientów", xlab="Typ umowy")
+# 
+# labels_contract <- paste(names(tab.contract), "\n", round(100*tab.contract/sum(tab.contract), 1), "%")
+# pie(tab.contract, labels=labels_contract, col = col_3, main = "Wykres kołowy dla zmiennej Contract")
+
+#gender
+barplot(tab.gender, col=col_2, main="Histogram dla zmiennej gender", ylab="Liczba klientów", xlab="Płeć")
+
+labels_gender <- paste(names(tab.gender), "\n", round(100*tab.gender/sum(tab.gender), 1), "%")
+pie(tab.gender, labels=labels_gender, col = col_2, main = "Wykres kołowy dla zmiennej gender")
+
+# #partner
+# barplot(tab.partner, col=col_2, main="Histogram dla zmiennej partner", ylab="Liczba klientów", xlab="Posiadanie partnera")
+# 
+# labels_partner <- paste(names(tab.partner), "\n", round(100*tab.partner/sum(tab.partner), 1), "%")
+# pie(tab.partner, labels=labels_partner, col = col_2, main = "Wykres kołowy dla zmiennej partner")
+
+#PhoneService
+barplot(tab.phone_service, col=col_2, main="Histogram dla zmiennej PhoneService",ylab="Liczba klientów", xlab="Usługa telefoniczne")
+
+labels_phone_service <- paste(names(tab.phone_service), "\n", round(100*tab.phone_service/sum(tab.phone_service), 1), "%")
+pie(tab.phone_service, labels=labels_phone_service, col = col_2, main = "Wykres kołowy dla PhoneService")
+
+#PaymentMethod
+barplot(tab.payment_method, col=col_4, main="Histogram dla zmiennej payment_method", ylab="Liczba klientów", las=2, cex.names=0.6)
+
+labels_payment_method <- paste(names(tab.payment_method), "\n", round(100*tab.payment_method/sum(tab.payment_method), 1), "%")
+pie(tab.payment_method, labels=labels_payment_method, col = col_4, main = "Wykres kołowy dla zmiennej PaymentMethod")
+
+# # Dependents
+# barplot(tab.dependents, col=col_3, main="Histogram dla zmiennej Dependents", ylab="Liczba klientów", xlab="Dependents")
+# labels_dependents <- paste(names(tab.dependents), "\n", round(100*tab.dependents/sum(tab.dependents), 1), "%")
+# pie(tab.dependents, labels=labels_dependents, col = col_3, main = "Wykres kołowy dla zmiennej Dependents")
+
+# # MultipleLines
+# barplot(tab.multiple_lines, col=col_3, main="Histogram dla zmiennej MultipleLines", ylab="Liczba klientów", x="MultipleLines")
+# labels_multiple_lines <- paste(names(tab.multiple_lines), "\n", round(100*tab.multiple_lines/sum(tab.multiple_lines), 1), "%")
+# pie(tab.multiple_lines, labels=labels_multiple_lines, col = col_3, main = "Wykres kołowy dla zmiennej MultipleLines")
+
+# # InternetService
+# barplot(tab.internet_service, col=col_3, main="Histogram dla zmiennej InternetService", ylab="Liczba klientów", xlab="InternetService")
+# labels_internet_service <- paste(names(tab.internet_service), "\n", round(100*tab.internet_service/sum(tab.internet_service), 1), "%")
+# pie(tab.internet_service, labels=labels_internet_service, col = col_3, main = "Wykres kołowy dla zmiennej InternetService")
+
+# OnlineSecurity
+barplot(tab.online_security, col=col_3, main="Histogram dla zmiennej OnlineSecurity", ylab="Liczba klientów", las=2, cex.names=0.6)
+labels_online_security <- paste(names(tab.online_security), "\n", round(100*tab.online_security/sum(tab.online_security), 1), "%")
+pie(tab.online_security, labels=labels_online_security, col = col_3, main = "Wykres kołowy dla zmiennej OnlineSecurity")
+
+# OnlineBackup
+barplot(tab.online_backup, col=col_3, main="Histogram dla zmiennej OnlineBackup", ylab="Liczba klientów", las=2, cex.names=0.6)
+labels_online_backup <- paste(names(tab.online_backup), "\n", round(100*tab.online_backup/sum(tab.online_backup), 1), "%")
+pie(tab.online_backup, labels=labels_online_backup, col = col_3, main = "Wykres kołowy dla zmiennej OnlineBackup")
+
+# DeviceProtection
+barplot(tab.device_protection, col=col_3, main="Histogram zmiennej DeviceProtection", ylab="Liczba klientów", las=2, cex.names=0.6)
+labels_device_protection <- paste(names(tab.device_protection), "\n", round(100*tab.device_protection/sum(tab.device_protection), 1), "%")
+pie(tab.device_protection, labels=labels_device_protection, col = col_3, main = "Wykres kołowy dla zmiennej DeviceProtection")
+
+# TechSupport
+barplot(tab.tech_support, col=col_3, main="Histogram zmiennej TechSupport", ylab="Liczba klientów", las=2, cex.names=0.6)
+labels_tech_support <- paste(names(tab.tech_support), "\n", round(100*tab.tech_support/sum(tab.tech_support), 1), "%")
+pie(tab.tech_support, labels=labels_tech_support, col = col_3, main = "Wykres kołowy dla zmiennej TechSupport")
+
+# # StreamingTV
+# barplot(tab.streaming_tv, col=col_3, main="Histogram zmiennej StreamingTV", ylab="Liczba klientów", xlab="StreamingTV")
+# labels_streaming_tv <- paste(names(tab.streaming_tv), "\n", round(100*tab.streaming_tv/sum(tab.streaming_tv), 1), "%")
+# pie(tab.streaming_tv, labels=labels_streaming_tv, col = col_3, main = "Wykres kołowy zmiennej StreamingTV")
+# 
+# # StreamingMovies
+# barplot(tab.streaming_movies, col=col_3, main="Histogram dla zmiennej StreamingMovies", ylab="Liczba klientów", xlab="StreamingMovies")
+# labels_streaming_movies <- paste(names(tab.streaming_movies), "\n", round(100*tab.streaming_movies/sum(tab.streaming_movies), 1), "%")
+# pie(tab.streaming_movies, labels=labels_streaming_movies, col = col_3, main = "Wykres kołowy dla zmiennej StreamingMovies")
+
+# # PaperlessBilling
+# barplot(tab.paperless_billing, col=col_2, main="Histogram dla zmiennej PaperlessBilling", ylab="Liczba klientów", xlab="PaperlessBilling")
+# labels_paperless_billing <- paste(names(tab.paperless_billing), "\n", round(100*tab.paperless_billing/sum(tab.paperless_billing), 1), "%")
+# pie(tab.paperless_billing, labels=labels_paperless_billing, col = col_2, main = "Wykres kołowy dla zmiennej PaperlessBilling")
+
+# # Churn
+# barplot(tab.churn, col=col_2, main="Histogram dla zmiennej Churn", ylab="Liczba klientów", xlab="Churn")
+# labels_churn <- paste(names(tab.churn), "\n", round(100*tab.churn/sum(tab.churn), 1), "%")
+# pie(tab.churn, labels=labels_churn, col = col_2, main = "Wykres kołowy dla zmiennej Churn")
+
+```
+    
+
+## Podpunkt (c)
+    
+**
+Wykorzystując wykresy rozrzutu dla par zmiennych ciągłych, przeanalizuj czy występują istotne (np. liniowe) zależności pomiędzy zmiennymi.
+**
+Współczynniki korelacji dla zmiennych SeniorCitizen, tenure, MonthlyCharges, TotalCharges znajdują się w tabeli \ref{tab:korelacja}
+```{r korelacja, echo=FALSE, results='asis'}
+xtab.korelacja <- xtable(cor(cbind(tenure, MonthlyCharges, TotalCharges)), caption = "Tabela korelacji zmiennych tenure, MonthlyCharges, TotalCharges", label = "tab:korelacja")
+print(xtab.korelacja, table.placement = "H", comment=FALSE)
+```
+    
+```{r, wykresy_rozrzutu, echo=FALSE, results='asis', fig.width=6, fig.height=3}
+# wykres rozrzutu dla pary zmiennych ilościowych ciągłych
+library(ggplot2)
+library(gridExtra)
+p1<-ggplot(dane2, aes(x=tenure, y=TotalCharges)) + geom_point(color="skyblue") + geom_smooth(method = "lm", se = FALSE, color = "red")+labs(title = "Zależność TotalCharges od tenure", x="tenure(miesiące)", y = "TotalCharges (całkowity koszt)")
+p2<-ggplot(dane2, aes(x=tenure, y=MonthlyCharges)) + geom_point(color="orchid1") + geom_smooth(method = "lm", se = FALSE, color = "red")+labs(title = "Zależność MonthlyCharges od tenure", x="tenure(miesiące)", y = "MonthlyCharges (miesięczny koszt)")
+p3<-ggplot(dane2, aes(x=TotalCharges, y=MonthlyCharges)) + geom_point(color="lightgreen") + geom_smooth(method = "lm", se = FALSE, color = "red")+labs(title = "Zależność MonthlyCharges od TotalCharges", x="TotalCharges(całkowity koszt)", y = "MonthlyCharges (miesięczny koszt)")
+grid.arrange(p1, p2, ncol=2)
+p3
+```
+Wniosek: Występuje bardzo silna korelacja między zmiennymi tenure oraz TotalCharges wynosząca `r cor(tenure, TotalCharges)`. Nie jest to zaskakujące, ponieważ im dłużej klient był w firmie tym więcej jej zapłacił łącznie \newline
+  ## Podpunkt (d)
+    
+**Zinterpretuj otrzymane rezultaty, w szczególności odpowiadając na pytania:**
+      
+**
+(1) Jaki jest zakres możliwych wartości dla poszczególnych zmiennych? \newline
+**
+Zakres dla zmiennej \textbf{MonthlyCharges} to `r max(MonthlyCharges)-min(MonthlyCharges)`, dla zmiennej \textbf{tenure}`r max(tenure)-min(tenure)`, a dla \textbf{TotalCharges} `r max(TotalCharges)-min(TotalCharges)`
+\textbf{Wniosek}: Zmienne charakteryzują się szerokim zakresem wartości, co wskazuje na duże zróżnicowanie klientów.
+   
+      
+**
+(2) W przypadku zmiennych ilościowych:\newline
+    i. Czy wszystkie zmienne mają rozkład symetryczny?\newline
+    ii. Które cechy charakteryzują się największą zmiennością? \newline
+**
+i. Nie, zmienna MonthlyCharges ma rozkład lewoskośny, a zmienne tenure i TotalCharges mają rozkład prawoskośny. \newline
+ii. Największą zmiennością charakteryzuje się zmienna TotalCharges. Jej wszystkie miary rozproszenia (odchylenie standardowe, rozstęp międzykwartylowy oraz rozstęp) osiągają zdecydowanie najwyższe wartości. Zmienne Monthly Charges mają mniejszą, ale podobną zmienność.
+   
+   
+   
+**
+(3) W przypadku zmiennych jakościowych:\newline
+      i. Co można powiedzieć o częstości przyjmowania poszczególnych kategorii?
+**
+Zdecydowana większość klientów nie spełnia kryterium seniora. \newline
+Rozkład płci jest praktycznie identyczny, z niewielką przewagą mężczyzn. \newline
+Tylko 10% klientów nie korzysta z usługi telefonicznej. \newline
+Około jedna trzecia klientów płaci metodą Electronic check. Pozostałe usługi są wybierane rzadziej \newline
+Jeżeli chodzi o dodatkowe usługi takie jak OnlineSecurity, OnlineBackup, DeviceProtection, TechSupport to najczęściej klienci nie korzystają z tych usług, przy czym istotna część klientów nie korzysta z internetu, co uniemożliwia im dostęp do tych usług.
+
+     
+     
+     
+     
+     
+# Etap 3: Analiza opisowa z podziałem na grupy
+      
+## Podpunkt (a)
+      
+**
+Przeprowadź analizę opisową, podobnie jak w etapie 2 (wyznaczając wskaźniki 
+opisowe i podstawowe wykresy), tym razem jednak z podziałem na dwie grupy:\newline
+grupa 1: Churn==’Yes’ – grupa klientów, którzy odeszli (zrezygnowali), \newline
+grupa 2: Churn==’No’ – grupa lojalnych klientów (korzystają dalej z usług firmy).
+**
+```{r, echo=FALSE}
+#podział danych na grupy
+dane_tak<-subset(dane2, Churn=="Yes")
+dane_nie<-subset(dane2, Churn="No")
+```
+
+Wartości miar położenia, rozproszenia oraz koncentracji i asymetrii z podziałem na to czy klient odszedł (Churn=Yes) albo został, dla zmiennej \textbf{MonthlyCharges} można znaleźć w powyższych Tabelach: \ref{tab_monthlycharges_polozenie}, \ref{tab_monthlycharges_rozproszenie} oraz \ref{tab_monthlycharges_asymetria}, dla zmiennej \textbf{tenure} w Tabelach \ref{tab_tenure_polozenie}, \ref{tab_tenure_rozproszenie}, \ref{tab_tenure_asymetria}, a dla zmiennej \textbf{TotalCharges} w \ref{tab_totalcharges_polozenie}, \ref{tab_totalcharges_rozproszenie} i \ref{tab_totalcharges_asymetria}
+    
+```{r, miary_polozenia_podzial, echo=FALSE, results='asis'}
+# miary położenia
+
+# MonthlyCharges
+df1_tak <- t(as.matrix(summary(dane_tak$MonthlyCharges)))
+rownames(df1_tak) <- c("Churn=Yes")
+
+df1_nie <- t(as.matrix(summary(dane_nie$MonthlyCharges)))
+rownames(df1_nie) <- c("Churn=No")
+
+df1_podzial<-rbind(df1_tak,df1_nie)
+tab1_podzial<-xtable(df1_podzial,
+                     caption="Miary położenia MonthlyCharges w zależności od Churn",
+                     label="tab_monthlycharges_polozenie")
+print(tab1_podzial, comment=FALSE, table.placement="H")
+
+# tenure
+df2_tak <- t(as.matrix(summary(dane_tak$tenure)))
+rownames(df2_tak) <- c("Churn=Yes")
+
+df2_nie <- t(as.matrix(summary(dane_nie$tenure)))
+rownames(df2_nie) <- c("Churn=No")
+
+df2_podzial<-rbind(df2_tak,df2_nie)
+tab_2_podzial<-xtable(df2_podzial,
+                      caption="Miary położenia zmiennej tenure w zależnosci od Churn",
+                      label="tab_tenure_polozenie")
+print(tab_2_podzial, comment=FALSE, table.placement="H")
+
+# TotalCharges
+df3_tak<-t(as.matrix(summary(na.omit(dane_tak$TotalCharges))))
+rownames(df3_tak)<-"Churn=Yes"
+
+df3_nie<-t(as.matrix(summary(na.omit(dane_nie$TotalCharges))))
+rownames(df3_nie)<-"Churn=No"
+
+df3_podzial<-rbind(df3_tak, df3_nie)
+
+tab_3_podzial<-xtable(df3_podzial,
+                        caption="Miary położenia zmiennej TotalCharges w zależności od Churn",
+                        label="tab_totalcharges_polozenie")
+
+print(tab_3_podzial, comment=FALSE, table.placement="H")
+
+
+```
+```{r, miary_rozproszenia_podzial, echo=FALSE, results='asis'}
+# MonthlyCharges
+df4_tak <- matrix(c(
+  sd(dane_tak$MonthlyCharges, na.rm=TRUE),
+  IQR(dane_tak$MonthlyCharges, na.rm=TRUE),
+  max(dane_tak$MonthlyCharges, na.rm=TRUE) - min(dane_tak$MonthlyCharges, na.rm=TRUE)
+), nrow=1)
+
+df4_nie <- matrix(c(
+  sd(dane_nie$MonthlyCharges, na.rm=TRUE),
+  IQR(dane_nie$MonthlyCharges, na.rm=TRUE),
+  max(dane_nie$MonthlyCharges, na.rm=TRUE) - min(dane_nie$MonthlyCharges, na.rm=TRUE)
+), nrow=1)
+
+df4_podzial<-rbind("Churn=Yes"=df4_tak, "Churn=No"=df4_nie)
+
+colnames(df4_podzial) <- c("odchylenie standardowe", "rozstęp miedzykwartylowy", "rozstęp")
+rownames(df4_podzial) <-c("Churn=Yes", "Churn=No")
+
+tab_4_podział<-xtable(df4_podzial,
+                      caption="Miary rozproszenia MonthlyCharges w zależności od churn",
+                      label="tab_monthlycharges_rozproszenie")
+print(tab_4_podział, comment=FALSE, table.placement="H")
+
+# tenure
+df5_tak <- matrix(c(
+  sd(dane_tak$tenure, na.rm=TRUE),
+  IQR(dane_tak$tenure, na.rm=TRUE),
+  max(dane_tak$tenure, na.rm=TRUE) - min(dane_tak$tenure, na.rm=TRUE)
+), nrow=1)
+
+df5_nie <- matrix(c(
+  sd(dane_nie$tenure, na.rm=TRUE),
+  IQR(dane_nie$tenure, na.rm=TRUE),
+  max(dane_nie$tenure, na.rm=TRUE) - min(dane_nie$tenure, na.rm=TRUE)
+), nrow=1)
+
+df5_podzial<-rbind("Churn=Yes"=df5_tak, "Churn=No"=df5_nie)
+
+colnames(df5_podzial) <- c("odchylenie standardowe", "rozstęp miedzykwartylowy", "rozstęp")
+rownames(df5_podzial) <-c("Churn=Yes", "Churn=No")
+
+tab_5_podział<-xtable(df5_podzial,
+                      caption="Miary rozproszenia tenure w zależności od churn",
+                      label="tab_tenure_rozproszenie")
+print(tab_5_podział, comment=FALSE, table.placement="H")
+
+# TotalCharges
+df6_tak <- matrix(c(
+  sd(dane_tak$TotalCharges, na.rm=TRUE),
+  IQR(dane_tak$TotalCharges, na.rm=TRUE),
+  max(dane_tak$TotalCharges, na.rm=TRUE) - min(dane_tak$TotalCharges, na.rm=TRUE)
+), nrow=1)
+
+df6_nie <- matrix(c(
+  sd(dane_nie$TotalCharges, na.rm=TRUE),
+  IQR(dane_nie$TotalCharges, na.rm=TRUE),
+  max(dane_nie$TotalCharges, na.rm=TRUE) - min(dane_nie$TotalCharges, na.rm=TRUE)
+), nrow=1)
+
+df6_podzial<-rbind("Churn=Yes"=df6_tak, "Churn=No"=df6_nie)
+
+colnames(df6_podzial) <- c("odchylenie standardowe", "rozstęp miedzykwartylowy", "rozstęp")
+rownames(df6_podzial) <-c("Churn=Yes", "Churn=No")
+
+tab_6_podział<-xtable(df6_podzial,
+                      caption="Miary rozproszenia TotalCharges w zależności od churn",
+                      label="tab_totalcharges_rozproszenie")
+print(tab_6_podział, comment=FALSE, table.placement="H")
+
+```
+```{r, miary_koncentracji_i_asymetrii_podzial, echo=FALSE, results='asis'}
+#MonthlyCharges
+df7_podzial <- rbind(
+  "Churn = Yes" = c(skewness(dane_tak$MonthlyCharges), kurtosis(dane_tak$MonthlyCharges)),
+  "Churn = No"  = c(skewness(dane_nie$MonthlyCharges), kurtosis(dane_nie$MonthlyCharges))
+)
+
+colnames(df7_podzial) <- c("skośność", "kurtoza")
+
+tab7_podzial <- xtable(df7_podzial,
+                   caption="Miary koncentracji i asymetrii dla zmiennej MonthlyCharges w zależności od Churn",
+                   label="tab_monthlycharges_asymetria")
+print(tab7_podzial, comment=FALSE, table.placement="H")
+
+#tenure
+df8_podzial <- rbind(
+  "Churn = Yes" = c(skewness(dane_tak$tenure), kurtosis(dane_tak$tenure)),
+  "Churn = No"  = c(skewness(dane_nie$tenure), kurtosis(dane_nie$tenure))
+)
+
+colnames(df8_podzial) <- c("skośność", "kurtoza")
+
+tab8_podzial <- xtable(df8_podzial,
+                   caption="Miary koncentracji i asymetrii dla zmiennej tenure w zależności od Churn",
+                   label="tab_tenure_asymetria")
+print(tab8_podzial, comment=FALSE, table.placement="H")
+
+df9_podzial <- rbind(
+  "Churn = Yes" = c(skewness(dane_tak$TotalCharges), kurtosis(dane_tak$TotalCharges)),
+  "Churn = No"  = c(skewness(dane_nie$TotalCharges), kurtosis(dane_nie$TotalCharges))
+)
+
+colnames(df9_podzial) <- c("skośność", "kurtoza")
+
+tab9_podzial <- xtable(df9_podzial,
+                   caption="Miary koncentracji i asymetrii dla zmiennej TotalCharges w zależności od Churn",
+                   label="tab_totalcharges_asymetria")
+print(tab9_podzial, comment=FALSE, table.placement="H")    
+
+```
+
+Wykresy dla cech ilościowych
+```{r, fig.cap=c("Histogramy dla zmiennych tenure, MonthlyCharges, TotalCharges w zależności od zmiennej Churn", "Boxploty dla zmiennych tenure, MonthlyCharges, TotalCharges w zależności od zmiennej Churn"),echo=FALSE}
+par(mfrow=c(3,2), mar=c(4,4,2,1))
+
+
+#tenure
+hist(dane2$tenure[dane2$Churn=="Yes"], col="lightblue", border="darkblue",
+     main="Tenure (Churn=Yes)", xlab="Liczba miesięcy", ylab="Liczba klientów", breaks="Sturges")
+hist(dane2$tenure[dane2$Churn=="No"], col="lightblue", border="darkblue",
+     main="Tenure (Churn=No)", xlab="Liczba miesięcy", ylab="Liczba klientów", breaks="Sturges")
+
+#MonthlyCharges
+hist(dane2$MonthlyCharges[dane2$Churn=="Yes"], col="lightgreen", border="darkgreen",
+     main="MonthlyCharges (Churn=Yes)", xlab="Miesięczne opłaty", ylab="Liczba klientów", breaks="Sturges")
+hist(dane2$MonthlyCharges[dane2$Churn=="No"], col="lightgreen", border="darkgreen",
+     main="MonthlyCharges (Churn=No)", xlab="Miesięczne opłaty", ylab="Liczba klientów", breaks="Sturges")
+
+#TotalCharges
+hist(dane2$TotalCharges[dane2$Churn=="Yes"], col="orchid1", border="darkmagenta",
+     main="TotalCharges (Churn=Yes)", xlab="Całkowite opłaty", ylab="Liczba klientów", breaks="Sturges")
+hist(dane2$TotalCharges[dane2$Churn=="No"], col="orchid1", border="darkmagenta",
+     main="TotalCharges (Churn=No)", xlab="Całkowite opłaty", ylab="Liczba klientów", breaks="Sturges")
+
+#Boxplots
+
+boxplot(tenure ~ Churn, data=dane2, col=c("orchid1","lightblue"),
+        main="Tenure według Churn", ylab="Liczba miesięcy")
+boxplot(MonthlyCharges ~ Churn, data=dane2, col=c("orchid1","lightblue"),
+        main="MonthlyCharges według Churn", ylab="Miesięczne opłaty")
+boxplot(TotalCharges ~ Churn, data=dane2, col=c("orchid1","lightblue"),
+        main="TotalCharges według Churn", ylab="Całkowite opłaty")
+```
+
+Liczności dla zmiennych \textbf{SeniorCitizen, gender, InternetService, OnlineSecurity, TechSupport, Contract, PaperlessBilling, Paymentmethod} znajdują się odpowiednio w tabelach \ref{tab:SeniorCitizen_churn}, \ref{tab:gender_churn}, \ref{tab:internet_service_churn}, \ref{tab:online_security_churn},\ref{tab:tech_support_churn}, \ref{tab:contract_churn}, \ref{tab:paperless_billing_churn}, \ref{tab:payment_method_churn} 
+```{r, echo=FALSE, results='asis'}
+#SeniorCitizen
+tab.seniorcitizen <- table(SeniorCitizen, Churn)
+xtab.seniorcitizen <- xtable(tab.seniorcitizen,
+                             caption="Tabela liczności SeniorCitizen w zależności od Churn",
+                             label="tab:SeniorCitizen_churn")
+print(xtab.seniorcitizen, table.placement="H", comment=FALSE)
+
+# gender
+tab.gender <- table(gender, Churn)
+xtab.gender <- xtable(tab.gender,
+                      caption="Tabela liczności gender w zależności od Churn",
+                      label="tab:gender_churn")
+print(xtab.gender, table.placement="H", comment=FALSE)
+
+# # Partner
+# tab.partner <- table(Partner, Churn)
+# xtab.partner <- xtable(tab.partner,
+#                        caption="Tabela liczności Partner w zależności od Churn",
+#                        label="tab:partner_churn")
+# print(xtab.partner, table.placement="H", comment=FALSE)
+
+# # Dependents
+# tab.dependents <- table(Dependents, Churn)
+# xtab.dependents <- xtable(tab.dependents,
+#                           caption="Tabela liczności Dependents w zależności od Churn",
+#                           label="tab:dependents_churn")
+# print(xtab.dependents, table.placement="H", comment=FALSE)
+
+# # PhoneService
+# tab.phone_service <- table(PhoneService, Churn)
+# xtab.phone_service <- xtable(tab.phone_service,
+#                              caption="Tabela liczności PhoneService w zależności od Churn",
+#                              label="tab:phone_service_churn")
+# print(xtab.phone_service, table.placement="H", comment=FALSE)
+
+# # MultipleLines
+# tab.multiple_lines <- table(MultipleLines, Churn)
+# xtab.multiple_lines <- xtable(tab.multiple_lines,
+#                               caption="Tabela liczności MultipleLines w zależności od Churn",
+#                               label="tab:multiple_lines_churn")
+# print(xtab.multiple_lines, table.placement="H", comment=FALSE)
+
+# InternetService
+tab.internet_service <- table(InternetService, Churn)
+xtab.internet_service <- xtable(tab.internet_service,
+                                caption="Tabela liczności InternetService w zależności od Churn",
+                                label="tab:internet_service_churn")
+print(xtab.internet_service, table.placement="H", comment=FALSE)
+
+# OnlineSecurity
+tab.online_security <- table(OnlineSecurity, Churn)
+xtab.online_security <- xtable(tab.online_security,
+                               caption="Tabela liczności OnlineSecurity w zależności od Churn",
+                               label="tab:online_security_churn")
+print(xtab.online_security, table.placement="H", comment=FALSE)
+
+# # OnlineBackup
+# tab.online_backup <- table(OnlineBackup, Churn)
+# xtab.online_backup <- xtable(tab.online_backup,
+#                              caption="Tabela liczności OnlineBackup w zależności od Churn",
+#                              label="tab:online_backup_churn")
+# print(xtab.online_backup, table.placement="H", comment=FALSE)
+# 
+# # DeviceProtection
+# tab.device_protection <- table(DeviceProtection, Churn)
+# xtab.device_protection <- xtable(tab.device_protection,
+#                                  caption="Tabela liczności DeviceProtection w zależności od Churn",
+#                                  label="tab:device_protection_churn")
+# print(xtab.device_protection, table.placement="H", comment=FALSE)
+
+# TechSupport
+tab.tech_support <- table(TechSupport, Churn)
+xtab.tech_support <- xtable(tab.tech_support,
+                            caption="Tabela liczności TechSupport w zależności od Churn",
+                            label="tab:tech_support_churn")
+print(xtab.tech_support, table.placement="H", comment=FALSE)
+
+# # StreamingTV
+# tab.streaming_tv <- table(StreamingTV, Churn)
+# xtab.streaming_tv <- xtable(tab.streaming_tv,
+#                             caption="Tabela liczności StreamingTV w zależności od Churn",
+#                             label="tab:streaming_tv_churn")
+# print(xtab.streaming_tv, table.placement="H", comment=FALSE)
+# 
+# # StreamingMovies
+# tab.streaming_movies <- table(StreamingMovies, Churn)
+# xtab.streaming_movies <- xtable(tab.streaming_movies,
+#                                 caption="Tabela liczności StreamingMovies w zależności od Churn",
+#                                 label="tab:streaming_movies_churn")
+# print(xtab.streaming_movies, table.placement="H", comment=FALSE)
+
+# Contract
+tab.contract <- table(Contract, Churn)
+xtab.contract <- xtable(tab.contract,
+                        caption="Tabela liczności Contract w zależności od Churn",
+                        label="tab:contract_churn")
+print(xtab.contract, table.placement="H", comment=FALSE)
+
+# PaperlessBilling
+tab.paperless_billing <- table(PaperlessBilling, Churn)
+xtab.paperless_billing <- xtable(tab.paperless_billing,
+                                 caption="Tabela liczności PaperlessBilling w zależności od Churn",
+                                 label="tab:paperless_billing_churn")
+print(xtab.paperless_billing, table.placement="H", comment=FALSE)
+
+# PaymentMethod
+tab.payment_method <- table(PaymentMethod, Churn)
+xtab.payment_method <- xtable(tab.payment_method,
+                              caption="Tabela liczności PaymentMethod w zależności od Churn",
+                              label="tab:payment_method_churn")
+print(xtab.payment_method, table.placement="H", comment=FALSE)
+```
+
+Wykresy zmiennych jakościowych \textbf{SeniorCitizen, gender, InternetService, OnlineSecurity, TechSupport, Contract, PaperlessBilling, Paymentmethod}
+```{r, echo=FALSE, results='asis', fig.width=7.5, fig.height=3}
+par(mfrow=c(1,2))
+par(cex.names=0.6)
+#SeniorCitizen
+tab_seniorcitizen_tak <- table(dane_tak$SeniorCitizen)
+barplot(tab_seniorcitizen_tak, col=col_3,
+        main="SeniorCitizen (Churn = Yes)",
+        ylab="Liczba klientów", xlab="SeniorCitizen")
+
+tab_seniorcitizen_nie <- table(dane_nie$SeniorCitizen)
+barplot(tab_seniorcitizen_nie, col=col_3,
+        main="SeniorCitizen (Churn = No)",
+        ylab="Liczba klientów", xlab="SeniorCitizen")
+#Contract
+tab_contract_tak <- table(dane_tak$Contract)
+barplot(tab_contract_tak, col=col_3,
+        main="Contract (Churn = Yes)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+
+tab_contract_nie <- table(dane_nie$Contract)
+barplot(tab_contract_nie, col=col_3,
+        main="Contract (Churn = No)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+
+#gender
+tab_gender_tak <- table(dane_tak$gender)
+barplot(tab_gender_tak, col=col_2,
+        main="Gender (Churn = Yes)",
+        xlab="Liczba klientów", ylab="Płeć")
+
+tab_gender_nie <- table(dane_nie$gender)
+barplot(tab_gender_nie, col=col_2,
+        main="Gender (Churn = No)",
+        ylab="Liczba klientów", xlab="Płeć")
+
+# #partner
+# tab_partner_tak <- table(dane_tak$Partner)
+# barplot(tab_partner_tak, col=col_2,
+#         main="Partner (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="Partner")
+# 
+# tab_partner_nie <- table(dane_nie$Partner)
+# barplot(tab_partner_nie, col=col_2,
+#         main="Partner (Churn = No)",
+#         ylab="Liczba klientów", xlab="Partner")
+
+# #phone service
+# tab_phone_tak <- table(dane_tak$PhoneService)
+# barplot(tab_phone_tak, col=col_2,
+#         main="PhoneService (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="Usługa telefoniczna")
+# 
+# tab_phone_nie <- table(dane_nie$PhoneService)
+# barplot(tab_phone_nie, col=col_2,
+#         main="PhoneService (Churn = No)",
+#         ylab="Liczba klientów", xlab="Usługa telefoniczna")
+# 
+# tab_pay_tak <- table(dane_tak$PaymentMethod)
+# barplot(tab_pay_tak, col=col_4,
+#         main="PaymentMethod (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="Metoda płatności")
+# 
+# tab_pay_nie <- table(dane_nie$PaymentMethod)
+# barplot(tab_pay_nie, col=col_4,
+#         main="PaymentMethod (Churn = No)",
+#         ylab="Liczba klientów", xlab="Metoda płatności")
+
+# # Dependents
+# tab_dep_tak <- table(dane_tak$Dependents)
+# barplot(tab_dep_tak, col=col_3,
+#         main="Dependents (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="Dependents")
+# 
+# tab_dep_nie <- table(dane_nie$Dependents)
+# barplot(tab_dep_nie, col=col_3,
+#         main="Dependents (Churn = No)",
+#         ylab="Liczba klientów", xlab="Dependents")
+
+
+# # MultipleLines
+# tab_multi_tak <- table(dane_tak$MultipleLines)
+# barplot(tab_multi_tak, col=col_3,
+#         main="MultipleLines (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="MultipleLines")
+# 
+# tab_multi_nie <- table(dane_nie$MultipleLines)
+# barplot(tab_multi_nie, col=col_3,
+#         main="MultipleLines (Churn = No)",
+#         ylab="Liczba klientów", xlab="MultipleLines")
+
+
+# InternetService
+tab_int_tak <- table(dane_tak$InternetService)
+barplot(tab_int_tak, col=col_3,
+        main="InternetService (Churn = Yes)",
+        ylab="Liczba klientów", xlab="InternetService")
+
+tab_int_nie <- table(dane_nie$InternetService)
+barplot(tab_int_nie, col=col_3,
+        main="InternetService (Churn = No)",
+        ylab="Liczba klientów", xlab="InternetService")
+
+
+# OnlineSecurity
+tab_sec_tak <- table(dane_tak$OnlineSecurity)
+barplot(tab_sec_tak, col=col_3,
+        main="OnlineSecurity (Churn = Yes)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+
+tab_sec_nie <- table(dane_nie$OnlineSecurity)
+barplot(tab_sec_nie, col=col_3,
+        main="OnlineSecurity (Churn = No)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+
+
+# # OnlineBackup
+# tab_back_tak <- table(dane_tak$OnlineBackup)
+# barplot(tab_back_tak, col=col_3,
+#         main="OnlineBackup (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="OnlineBackup")
+# 
+# tab_back_nie <- table(dane_nie$OnlineBackup)
+# barplot(tab_back_nie, col=col_3,
+#         main="OnlineBackup (Churn = No)",
+#         ylab="Liczba klientów", xlab="OnlineBackup")
+# 
+# 
+# # DeviceProtection
+# tab_dev_tak <- table(dane_tak$DeviceProtection)
+# barplot(tab_dev_tak, col=col_3,
+#         main="DeviceProtection (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="DeviceProtection")
+# 
+# tab_dev_nie <- table(dane_nie$DeviceProtection)
+# barplot(tab_dev_nie, col=col_3,
+#         main="DeviceProtection (Churn = No)",
+#         ylab="Liczba klientów", xlab="DeviceProtection")
+# 
+
+# TechSupport
+tab_tech_tak <- table(dane_tak$TechSupport)
+barplot(tab_tech_tak, col=col_3,
+        main="TechSupport (Churn = Yes)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+
+tab_tech_nie <- table(dane_nie$TechSupport)
+barplot(tab_tech_nie, col=col_3,
+        main="TechSupport (Churn = No)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+
+
+# # StreamingTV
+# tab_tv_tak <- table(dane_tak$StreamingTV)
+# barplot(tab_tv_tak, col=col_3,
+#         main="StreamingTV (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="StreamingTV")
+# 
+# tab_tv_nie <- table(dane_nie$StreamingTV)
+# barplot(tab_tv_nie, col=col_3,
+#         main="StreamingTV (Churn = No)",
+#         ylab="Liczba klientów", xlab="StreamingTV")
+# 
+# 
+# # StreamingMovies
+# tab_mov_tak <- table(dane_tak$StreamingMovies)
+# barplot(tab_mov_tak, col=col_3,
+#         main="StreamingMovies (Churn = Yes)",
+#         ylab="Liczba klientów", xlab="StreamingMovies")
+# 
+# tab_mov_nie <- table(dane_nie$StreamingMovies)
+# barplot(tab_mov_nie, col=col_3,
+#         main="StreamingMovies (Churn = No)",
+#         ylab="Liczba klientów", xlab="StreamingMovies")
+
+
+# PaperlessBilling
+tab_paper_tak <- table(dane_tak$PaperlessBilling)
+barplot(tab_paper_tak, col=col_2,
+        main="PaperlessBilling (Churn = Yes)",
+        ylab="Liczba klientów", xlab="PaperlessBilling")
+
+tab_paper_nie <- table(dane_nie$PaperlessBilling)
+barplot(tab_paper_nie, col=col_2,
+        main="PaperlessBilling (Churn = No)",
+        ylab="Liczba klientów", xlab="PaperlessBilling")
+# PaymentMethod 
+tab_payment_tak <- table(dane_tak$PaymentMethod)
+barplot(tab_payment_tak, col=col_4,
+        main="PaymentMethod (Churn = Yes)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+
+# PaymentMethod
+tab_payment_nie <- table(dane_nie$PaymentMethod)
+barplot(tab_payment_nie, col=col_4,
+        main="PaymentMethod (Churn = No)",
+        ylab="Liczba klientów", las=2, cex.names=0.5)
+```
+Współczynniki korelacji dla zmiennych \textbf{SeniorCitizen, tenure, MonthlyCharges, TotalCharges}, gdzie Churn=Yes znajdują się w tabeli \ref{tab:korelacja_tak}
+```{r, echo=FALSE, results='asis'}
+korelacja_tak <- cor(cbind(dane_tak$tenure, dane_tak$MonthlyCharges, dane_tak$TotalCharges))
+colnames(korelacja_tak) <- c("tenure", "MonthlyCharges", "TotalCharges")
+rownames(korelacja_tak) <- c("tenure", "MonthlyCharges", "TotalCharges")
+xtab.korelacja_tak <- xtable(korelacja_tak, caption = "Tabela korelacji zmiennych tenure, MonthlyCharges, TotalCharges dla Churn=Yes", label = "tab:korelacja_tak")
+
+print(xtab.korelacja_tak, table.placement = "H", comment=FALSE)
+```
+Współczynniki korelacji dla zmiennych \textbf{SeniorCitizen, tenure, MonthlyCharges, TotalCharges}, gdzie Churn=No znajdują się w tabeli \ref{tab:korelacja_nie}`
+```{r, echo=FALSE, results='asis'}
+korelacja_nie <- cor(cbind(dane_nie$tenure, dane_nie$MonthlyCharges, dane_nie$TotalCharges))
+colnames(korelacja_nie) <- c("tenure", "MonthlyCharges", "TotalCharges")
+rownames(korelacja_nie) <- c("tenure", "MonthlyCharges", "TotalCharges")
+xtab.korelacja_nie <- xtable(korelacja_nie, caption = "Tabela korelacji zmiennych tenure, MonthlyCharges, TotalCharges dla Churn=No", label = "tab:korelacja_nie")
+print(xtab.korelacja_nie, table.placement = "H", comment=FALSE)
+```
+Podobnie jak w badaniu korelacji między zmiennymi bez podziału na zmienną Churn można zauważyć, że jest silne powiązanie między TotalCharges a tenure, co jak pisaliśmy wcześniej, jest naturalne.     
+      
+## Podpunkt (b)
+      
+**
+Analizując wyniki z podpunktu a), odpowiedz na pytanie:\newline
+które ze zmiennych wykazują największe zróżnicowanie wartości/rozkładu w grupach,\newline
+tzn. pozwalają na najlepsze rozróżnienie klientów z dwóch grup? 
+** \newline
+
+1. Zmienne ilościowe \newline
+Największe różnice między grupami Churn=Yes i Churn=No występują w zmiennych TotalCharges i tenure. \newline
+W zmiennej \textbf{tenure} możemy zaobserwać dużą różnicę w medianach(Churn=Yes: 10 miesięcy, Churn=No: 29 miesięcy), średnich (Churn=Yes:17.98, Churn=No: 32.42) jaki również w 1.(Churn=Yes:2, Churn=No: 9) i 3. kwartylach (Churn=Yes:29, Churn=No:55). Dodatkowo rośnie IQR(Churn=Yes:27, Churn=No:46) oraz skośność(Churn=Yes:-0.73, Churn=No:-0.22) \newline
+
+W zmiennej \textbf{TotalCharges} podobnie można zauważyć bardzo duże różnice w medianach(Churn=Yes: 703.55, Churn=No:1397.47), średnich(Churn=Yes:1531.8, Churn=No:2283.3). Ponadto rośnie odchylenie standardowe(Churn=Yes: 1890.82, Churn=No: 2266.77), rozstęp międzykwartylowy (Churn=Yes:2196.8, Churn=No: 3393.29). Z kolei skośność maleje(Churn=Yes=-0.73, Churn=No:-0.22), wskazuje to na bardziej symetryczny rozkład. \newline
+ 
+Zmienna \textbf{MonthlyCharges} wykazuje różnice, ale są one mniejsze niż wymienione wcześniej zmienne. \newline
+
+2. Zmienne jakościowe: \textbf{Contract, PaymentMethod, PaperlessBilling, InternetService, OnlineSecurity, TechSupport} \newline
+Najbardziej różnicuje zmienna \textbf{Contract}. Wraz z wydłużeniem umowy, liczba klientów odchodzących maleje. \newline
+Można zauważyć, że także zmienna \textbf{PaymentMethod} wykazuje, że klienci odchodzący znacznie częsciej używają Electronic check. \newline
+Dodatkowo, zmienna \textbf{Paperless} wykazuje, że u klienci odchodzący częściej używają faktur elektronicznych. \newline
+Według zmiennej \textbf{InternetService} najwięcej odchodzących korzysta ze światłowodu.
+Jesy duży udzial klientów odchodzących wśród niekorzystających z usług \textbf{OnlineSecurity, TechSupport} \newline
+Reszta zmiennych charakteryzuje się podobnym rozkładem w obu grupach.
+
+  
+  
+  
+  
+  
+  
+  
+# Etap 4: Podsumowanie - wnioski z przeprowadzonej analizy
+  
+  
+## Podpunkt (a)
+  
+**
+Podsumuj krótko wyniki uzyskane w etapach 1-3.\newline
+Jakie wnioski można wyciągnąć na podstawie przeprowadzonych analiz? \newline
+**
+W etapie 1 i 2, po przygotowaniu danych, zbadaliśmy profil naszej bazy klientów. Wyniki pokazały, że dominują w niej osoby przed wiekiem senioralnym, preferujące elastyczne umowy miesięczne. Klienci najchętniej wybierają internet światłowodowy, ale rzadko dokupują usługi dodatkowe, takie jak bezpieczeństwo online czy wsparcie techniczne.
+
+W etapie 3, szukając czynników wpływających na odejścia (Churn), odkryliśmy, że kluczową zmienną różnicującą jest staż klienta (tenure). Klienci, którzy odeszli, charakteryzowali się dużo krótszym czasem korzystania z usług niż klienci lojalni, ponadto częściej ponosili wyższe opłaty miesięczne.
+
+Wnioski z analizy:
+Firma boryka się z problemem utrzymania klientów. Największe ryzyko rezygnacji występuje na samym początku współpracy, u osób wybierających niezobowiązujące umowy miesięczne.
+
+
+## Podpunkt (b)
+  
+**
+Czego dowiedziałeś(aś) się o klientach tej firmy, przeprowadzając analizę danych?\newline
+Jakie są ich główne cechy? \newline
+Z jakich usług korzystają najczęściej? \newline
+**
+W badanej grupie klientów zdecydowanie dominują osoby nieposiadające statusu seniora. Jest nieco więcej mężczyzn niż kobiet. Mniej więcej co drugi klient posiada partnera, a znaczna większość nie ma osób na swoim utrzymaniu.
+Największą popularnością cieszą się umowy odnawiane co miesiąc, a kontrakty dwuletnie są wybierane rzadziej. Klienci chętnie korzystają z elektronicznych metod płatności i faktur elektronicznych. Większość klientów wybiera odstawowe usługi telekomunikacyjne, ale dodatkowe usługi takie jak OnlineSecurity, OnlineBackup, DeviceProtection, TechSupport, StreamingTB i StreamingMovies są rzadko używane. Abonenci korzystają głównie z podstawowych usług telefonicznych, najpopularniejszym rodzajem internetu jest światłowód. Rzadko korzystają z dodatkowych usług zabezpieczeń i wsparcia technicznego oraz usług rozrywkowych typu streaming wideo.
+
+  
+## Podpunkt (c)
+  
+**
+Na podstawie wyników etapu 3 spróbuj odpowiedzieć na poniższe pytania:\newline
+- Jaka jest główna przyczyna odchodzenia klientów?\newline
+Innymi słowy, czym charakteryzują się klienci rezygnujący z usług firmy?\newline
+- Co firma powinna zrobić, aby przeciwdziałać odchodzeniu klientów?
+**
+
+
+Można wywnioskować, że główną przyczyną jest krótki czas trwania umowyoraz brak korzystania z dodatkowych usług wspierających bezpieczeństwo i wsparcie techniczne. Ponadto, większe ryzyko rezygnacji wykazują klienci mający wysokie miesięczne opłaty, używający elektronicznych metod płatności, wybierajacy faktury elektroniczne oraz korzystający ze światłowodu.
+
+Rekomedacje: Przede wszystkim firma powinna zachęcać do zawierania dłuższych umów poprzez dodatkowe korzyści jak np. rabaty.  Korzystne byłoby korzystanie z dodatkowych usług w całej bazie klientów, dlatego warto im łatwić do nich dostęp. W szczególności warto zaoferować klientom korzystajacym ze światłowodu, elektronicznych metod płatności oraz faktur elektronicznych bezpłatny dostęp lub zniżkę do tych usług, co mogłoby to zmniejszyć liczbę problemów technicznych, z którymi sami nie potrafią sobie poradzić, a w konsekwencji-ryzyko rezygnacji.
+  
